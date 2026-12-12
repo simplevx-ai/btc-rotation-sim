@@ -90,7 +90,11 @@ input, select { font: inherit; color: var(--tx); }
 .otabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--p2); border-radius: 6px; padding: 2px; margin-bottom: 10px; }
 .otabs button { padding: 6px; border-radius: 5px; color: var(--tx2); font-weight: 600; }
 .otabs button.on { background: var(--p3); color: var(--tx); }
-.mrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.mrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.acct h3 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.acct h3 small { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.acct h3 .dep { margin-left: auto; background: var(--up); color: #fff; border-radius: 5px; padding: 4px 9px; font-size: 12px; font-weight: 700; }
+.acct h3 .dep:hover { filter: brightness(1.12); }
 .mrow button { background: var(--p2); border-radius: 5px; padding: 6px; font-weight: 600; }
 .mrow button:hover { background: var(--p3); }
 .ktabs { display: flex; gap: 14px; margin-bottom: 10px; }

@@ -71,7 +71,7 @@
 
   <aside class="panel orderp">
     <div class="otabs"><button data-oc="open" class="on">개시</button><button data-oc="close">종료</button></div>
-    <div class="mrow"><button id="btnMode">교차</button><button id="btnLev2">10.00x</button></div>
+    <div class="mrow"><button id="btnPM" title="포지션 모드(양방향/단방향)">양방향</button><button id="btnMode">교차</button><button id="btnLev2">10.00x</button></div>
     <div class="ktabs"><button data-k="limit" class="on">지정가</button><button data-k="market">시장가</button><button data-k="trigger">조건부</button></div>
 
     <div class="fld" id="fTrig"><span>조건 가격</span><input id="inTrig" inputmode="decimal" autocomplete="off"><select id="selTrigBy"><option value="last">최종가</option><option value="mark">마크</option></select></div>
@@ -93,7 +93,7 @@
     <div class="fee" id="feeLine">수수료 메이커 0.02% · 테이커 0.05%</div>
 
     <section class="acct">
-      <h3>선물 계좌 <small id="acMode">USDT 교차</small></h3>
+      <h3>선물 계좌 <small id="acMode">USDT 교차</small><button class="dep" id="btnDeposit" title="모의 USDT 충전·빼기">＋ 충전</button></h3>
       <div class="mr"><span>유지증거금률</span><b id="acMR">-</b></div>
       <div class="mrbar"><i id="acMRbar"></i></div>
       <dl>
@@ -104,6 +104,7 @@
         <div><dt>주문 증거금</dt><dd id="acFz">-</dd></div>
         <div><dt>유지 증거금</dt><dd id="acMM">-</dd></div>
         <div><dt>오늘 손익</dt><dd id="acToday">-</dd></div>
+        <div><dt>넣은 돈 합계</dt><dd id="acInv">-</dd></div>
         <div><dt>처음 대비</dt><dd id="acTotal">-</dd></div>
       </dl>
       <button class="ghost" id="btnReset">모의 자금 다시 설정</button>
@@ -139,7 +140,7 @@
 <script src="js/feed.js"></script>
 <script src="js/chart.js"></script>
 <script src="updater.js"></script>
-<script>const APP_VERSION = '0.1.0';</script>
+<script>const APP_VERSION = '0.2.0';</script>
 <script src="js/app.js"></script>
 </body>
 </html>

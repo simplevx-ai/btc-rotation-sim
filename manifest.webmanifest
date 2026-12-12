@@ -1,6 +1,6 @@
 {
-  "name": "비트코인 순환매 연습",
-  "short_name": "순환매 연습",
+  "name": "코인 선물 모의투자",
+  "short_name": "코인 선물",
   "description": "실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습",
   "start_url": "./",
   "scope": "./",

@@ -240,7 +240,7 @@
       const left = Math.max(0, M.fund.next - nowT());
       $('hFundT').textContent = hms(left);
     }
-    document.title = fp(M.last) + (mode === 'replay' ? ' 재생' : '') + ' BTCUSDT · 순환매 연습';
+    document.title = fp(M.last) + (mode === 'replay' ? ' 재생' : '') + ' BTCUSDT · 코인 선물 모의투자';
   }
   const hms = (ms) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
   function countdown() {
@@ -418,7 +418,10 @@
       const before = S.fills.length;
       const r = Engine.place(S, o, mkt());
       if (!r.ok) { toast('주문 안 됨', r.msg, 'bad'); return; }
-      if (S.fills.length === before) toast('주문 접수', (P.kind === 'limit' ? '지정가 ' + fp(o.px) : '조건 ' + fp(o.trigPx)) + ' · ' + (side === 'buy' ? '매수 ' : '매도 ') + fq(qty) + ' BTC', '');
+      if (S.fills.length === before) {
+        const wait = P.kind === 'limit' ? (side === 'buy' ? ' · 가격이 ' + fp(o.px) + (S.fillRule === 'touch' ? ' 이하로' : ' 아래로') + ' 내려오면 체결' : ' · 가격이 ' + fp(o.px) + (S.fillRule === 'touch' ? ' 이상으로' : ' 위로') + ' 올라가면 체결') : '';
+        toast('주문 접수', (P.kind === 'limit' ? '지정가 ' + fp(o.px) : '조건 ' + fp(o.trigPx)) + ' · ' + (side === 'buy' ? '매수 ' : '매도 ') + fq(qty) + ' BTC' + wait, '');
+      }
       announceFills(before);
       $('inQty').value = ''; $('pct').value = 0;
       afterChange(); updateOrderInfo();

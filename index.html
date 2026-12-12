@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>비트코인 순환매 연습 — BTCUSDT 무기한 모의 선물</title>
+<meta name="description" content="OKX·바이낸스 실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습. 1분~일봉 차트, 호가창, 지정가·시장가·조건부 주문, 교차·격리, 청산가, 펀딩비, 순환매 차수 기록.">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="c-okx">
+<header class="bar">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>순환매 연습</span><em>모의</em></div>
+  <button class="inst" id="instBtn" title="종목">
+    <span class="coin">₿</span><b>BTCUSDT</b><small>무기한</small><span class="lv" id="hLev">10x</span>
+  </button>
+  <div class="last"><b id="hLast">-</b><span id="hChg">-</span></div>
+  <dl class="stats">
+    <div><dt>마크 가격</dt><dd id="hMark">-</dd></div>
+    <div><dt>지수 가격</dt><dd id="hIdx">-</dd></div>
+    <div><dt>펀딩비 / 남은 시간</dt><dd><span id="hFund">-</span> / <span id="hFundT">-</span></dd></div>
+    <div><dt>24시간 최고</dt><dd id="hHigh">-</dd></div>
+    <div><dt>24시간 최저</dt><dd id="hLow">-</dd></div>
+    <div><dt>24시간 거래량(BTC)</dt><dd id="hVol">-</dd></div>
+    <div><dt>24시간 거래대금(USDT)</dt><dd id="hTurn">-</dd></div>
+  </dl>
+  <div class="right">
+    <span class="src" id="hSrc" title="시세 출처">OKX</span>
+    <span class="dot" id="hDot" title="연결 상태"></span>
+    <button class="icon" id="btnSet" title="설정" aria-label="설정">⚙</button>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="panel chartp">
+    <div class="ctool">
+      <div class="tfs" id="tfs">
+        <button data-tf="1m">1분</button><button data-tf="3m">3분</button><button data-tf="5m">5분</button><button data-tf="15m">15분</button>
+        <button data-tf="30m">30분</button><button data-tf="1h">1시간</button><button data-tf="4h">4시간</button><button data-tf="1d">일</button>
+      </div>
+      <div class="ctr">
+        <span class="cdown" id="cdown"></span>
+        <label class="tg"><input type="checkbox" id="tgMA" checked> MA</label>
+        <label class="tg"><input type="checkbox" id="tgLines" checked> 내 주문선</label>
+        <label class="tg" title="지정가 칸이 켜져 있을 때 차트를 누르면 그 가격이 들어갑니다"><input type="checkbox" id="tgClick" checked> 차트로 가격</label>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div id="chart" class="chartbox"></div>
+  </section>
+
+  <section class="panel bookp">
+    <div class="ptabs"><button data-bt="book" class="on">호가창</button><button data-bt="trades">최근 체결</button>
+      <select id="grp" title="가격 묶기"><option value="0.1">0.1</option><option value="1">1</option><option value="10">10</option><option value="50">50</option><option value="100">100</option></select>
+    </div>
+    <div id="bookView">
+      <div class="bh"><span>가격(USDT)</span><span>수량(BTC)</span><span>합계(BTC)</span></div>
+      <div class="asks" id="asks"></div>
+      <div class="mid"><b id="midPx">-</b><span id="midMark"></span></div>
+      <div class="bids" id="bids"></div>
+      <div class="ratio"><span class="b" id="rB">B 50%</span><span class="s" id="rS">50% S</span><i id="rBar"></i></div>
+    </div>
+    <div id="tradesView" class="hide">
+      <div class="bh"><span>가격(USDT)</span><span>수량(BTC)</span><span>시간</span></div>
+      <div id="trades"></div>
+    </div>
+  </section>
+
+  <aside class="panel orderp">
+    <div class="otabs"><button data-oc="open" class="on">개시</button><button data-oc="close">종료</button></div>
+    <div class="mrow"><button id="btnMode">교차</button><button id="btnLev2">10.00x</button></div>
+    <div class="ktabs"><button data-k="limit" class="on">지정가</button><button data-k="market">시장가</button><button data-k="trigger">조건부</button></div>
+
+    <div class="fld" id="fTrig"><span>조건 가격</span><input id="inTrig" inputmode="decimal" autocomplete="off"><select id="selTrigBy"><option value="last">최종가</option><option value="mark">마크</option></select></div>
+    <div class="fld" id="fPx"><span>가격</span><input id="inPx" inputmode="decimal" autocomplete="off"><button class="sm" id="bbo" title="매수는 최우선 매수호가, 매도는 최우선 매도호가">BBO</button></div>
+    <div class="fld ro" id="fMkt"><span>가격</span><em>시장 최우선 가격</em></div>
+    <div class="fld"><span>수량</span><input id="inQty" inputmode="decimal" autocomplete="off" placeholder="0"><button class="sm" id="unitBtn">BTC</button></div>
+    <div class="slider"><input type="range" id="pct" min="0" max="100" step="1" value="0"><div class="pticks"><i data-p="0">0%</i><i data-p="25">25%</i><i data-p="50">50%</i><i data-p="75">75%</i><i data-p="100">100%</i></div></div>
+    <div class="qhint" id="qHint"></div>
+    <label class="chk" id="rowTpsl"><input type="checkbox" id="chkTpsl"> TP/SL (익절·손절)</label>
+    <div id="tpslBox" class="hide">
+      <div class="fld"><span>익절</span><input id="inTp" inputmode="decimal" placeholder="TP 가격"></div>
+      <div class="fld"><span>손절</span><input id="inSl" inputmode="decimal" placeholder="SL 가격"></div>
+    </div>
+    <div class="avail"><span>가능</span><b id="avail">-</b></div>
+    <div class="obtns">
+      <button class="buy" id="btnBuy"><b id="lblBuy">매수 / 롱</b><small id="maxBuy">최대 -</small></button>
+      <button class="sell" id="btnSell"><b id="lblSell">매도 / 숏</b><small id="maxSell">최대 -</small></button>
+    </div>
+    <div class="fee" id="feeLine">수수료 메이커 0.02% · 테이커 0.05%</div>
+
+    <section class="acct">
+      <h3>선물 계좌 <small id="acMode">USDT 교차</small></h3>
+      <div class="mr"><span>유지증거금률</span><b id="acMR">-</b></div>
+      <div class="mrbar"><i id="acMRbar"></i></div>
+      <dl>
+        <div><dt>자산</dt><dd id="acEq">-</dd></div>
+        <div><dt>지갑 잔고</dt><dd id="acCash">-</dd></div>
+        <div><dt>평가손익</dt><dd id="acUpl">-</dd></div>
+        <div><dt>사용 증거금</dt><dd id="acIM">-</dd></div>
+        <div><dt>주문 증거금</dt><dd id="acFz">-</dd></div>
+        <div><dt>유지 증거금</dt><dd id="acMM">-</dd></div>
+        <div><dt>오늘 손익</dt><dd id="acToday">-</dd></div>
+        <div><dt>처음 대비</dt><dd id="acTotal">-</dd></div>
+      </dl>
+      <button class="ghost" id="btnReset">모의 자금 다시 설정</button>
+    </section>
+  </aside>
+
+  <section class="panel bottom">
+    <div class="ptabs" id="btabs">
+      <button data-bt2="pos" class="on">포지션 <span id="cPos">0</span></button>
+      <button data-bt2="open">미체결 <span id="cOpen">0</span></button>
+      <button data-bt2="ohist">주문 기록</button>
+      <button data-bt2="fills">체결 내역</button>
+      <button data-bt2="phist">포지션 기록</button>
+      <button data-bt2="bills">자산 변동</button>
+      <span class="sp"></span>
+      <button class="ghost sm" id="btnCancelAll">미체결 모두 취소</button>
+      <button class="ghost sm" id="btnCloseAll">시장가 전량 정리</button>
+    </div>
+    <div class="bview" id="bview"></div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+<div class="modal hide" id="modal"><div class="mbox"><div class="mhead"><b id="mTitle"></b><button class="icon" id="mClose" aria-label="닫기">✕</button></div><div class="mbody" id="mBody"></div></div></div>
+
+<footer class="foot">
+  <span>연습용 모의 매매 · 실제 주문 없음 · 시세: <b id="fSrc">OKX</b> 공개 데이터</span>
+  <span id="upd"></span>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
+<script src="js/engine.js"></script>
+<script src="js/feed.js"></script>
+<script src="js/chart.js"></script>
+<script src="updater.js"></script>
+<script>const APP_VERSION = '0.1.0';</script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -224,3 +224,27 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
   .lots td { padding-left: 0; }
   .toasts { left: 10px; right: 10px; top: 56px; } .toast { max-width: none; }
 }
+
+/* ---- 과거 재생 ---- */
+.rpbtn { border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; color: var(--tx); font-size: 12px; white-space: nowrap; }
+.rpbtn:hover { border-color: #555; }
+body.replaying .rpbtn { border-color: var(--warn); color: var(--warn); }
+.dot.replay { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.rbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; background: #1a1408; border-bottom: 1px solid #3a2c0e; font-size: 12px; }
+.rbar .rtag { color: var(--warn); }
+.rbar .rp { background: var(--p2); border-radius: 5px; padding: 4px 10px; font-weight: 600; }
+.rbar .rp.on { background: var(--warn); color: #000; }
+.rbar .rp.exit { margin-left: auto; color: var(--tx2); }
+.rbar select { background: var(--p2); color: var(--tx); border: 1px solid var(--line); border-radius: 5px; padding: 3px 4px; }
+.rbar .rclock { font-family: var(--mono); color: var(--tx); }
+.rbar .rmsg { color: var(--tx2); }
+body.replaying .chartp { box-shadow: inset 0 0 0 1px #3a2c0e; }
+/* 꺼져 있던 동안 따라잡기 알림 줄 */
+.catchbar { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 60; background: #241c0e; border: 1px solid var(--warn); color: var(--tx); padding: 8px 14px; border-radius: 8px; font-size: 12.5px; max-width: calc(100vw - 24px); }
+/* 구석 초기화 버튼 */
+.foot .reset { color: var(--tx3); font-size: 11px; border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; }
+.foot .reset:hover { color: var(--down); border-color: var(--down); }
+@media (max-width: 720px) {
+  .rpbtn { padding: 3px 6px; font-size: 11px; }
+  .rbar .rp.exit { margin-left: 0; }
+}

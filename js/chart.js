@@ -89,11 +89,11 @@ const Chart = (() => {
     });
   }
   // 체결가로 지금 봉 움직이기(웹소켓 봉보다 촘촘하게)
-  function tick(px, qty, ts) {
+  function tick(px, qty, ts, force) {
     if (!bars.length) return;
     const last = bars[bars.length - 1];
     const start = Math.floor(ts / tfMs) * tfMs;
-    if (tfMs >= 86400e3 || start < last.time) return; // 일봉은 웹소켓 봉만 씀
+    if ((tfMs >= 86400e3 && !force) || start < last.time) return; // 실시간 일봉은 웹소켓 봉만 씀(재생 때는 force)
     if (start === last.time) update({ time: last.time, open: last.open, high: Math.max(last.high, px), low: Math.min(last.low, px), close: px, volume: last.volume + (qty || 0) });
     else if (start > last.time) update({ time: start, open: px, high: px, low: px, close: px, volume: qty || 0 });
   }

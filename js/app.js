@@ -6,19 +6,36 @@
   const CT = 0.01;
 
   // ---------- 저장 ----------
-  let S, P; // S = 엔진 계좌, P = 화면 설정
-  const defP = { src: 'okx', tf: '15m', unit: 'BTC', kind: 'limit', oc: 'open', ma: true, lines: true, clickPx: true, color: 'okx', confirm: false, sound: true, grp: '0.1', lastFunding: 0 };
+  // S = 지금 보고 있는 계좌(실시간이면 SL, 과거 재생이면 SR), P = 화면 설정, RS = 재생 위치
+  let S, SL, SR = null, RS = null, P;
+  const defP = { src: 'okx', tf: '15m', unit: 'BTC', kind: 'limit', oc: 'open', ma: true, lines: true, clickPx: true, color: 'okx', confirm: false, sound: true, grp: '0.1', lastFunding: 0, rpSpeed: 60 };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw && raw.S && (raw.S.v === 1 || raw.S.v === 2)) { S = Engine.migrate(raw.S); P = Object.assign({}, defP, raw.P); }
+    if (raw && raw.S && (raw.S.v === 1 || raw.S.v === 2)) {
+      SL = Engine.migrate(raw.S); P = Object.assign({}, defP, raw.P);
+      if (raw.R && raw.R.v) SR = Engine.migrate(raw.R);
+      if (raw.RS && raw.RS.t) RS = raw.RS;
+    }
   } catch (e) { /* 새로 시작 */ }
-  if (!S) { S = Engine.create(10000, 'hedge'); P = Object.assign({}, defP); }
+  if (!SL) { SL = Engine.create(10000, 'hedge'); P = Object.assign({}, defP); }
+  if (SL.lastFundT == null) SL.lastFundT = P.lastFunding || 0;
+  S = SL;
+  let mode = 'live'; // 'live' | 'replay'
+  const nowT = () => (mode === 'replay' ? Replay.t : Date.now());
   const PS = () => Engine.list(S); // 지금 포지션들(롱·숏)
   const sideName = (d) => (d === 'long' ? '롱' : '숏');
   let dirty = false;
   const save = () => { dirty = true; };
-  setInterval(() => { if (dirty) { dirty = false; try { localStorage.setItem(KEY, JSON.stringify({ S, P })); } catch (e) {} } }, 1500);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { try { localStorage.setItem(KEY, JSON.stringify({ S, P })); } catch (e) {} } });
+  // 껐다 켜도 그대로: 1.5초마다, 화면을 내리거나 닫을 때 바로 저장
+  function saveNow() {
+    if (mode === 'replay' && Replay.on) RS = Object.assign({}, RS, { t: Replay.t });
+    try { localStorage.setItem(KEY, JSON.stringify({ S: SL, P, R: SR, RS })); } catch (e) { toast('저장 안 됨', '브라우저 저장 공간이 모자라요', 'bad'); }
+  }
+  setInterval(() => { if (dirty) { dirty = false; saveNow(); } }, 1500);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+  window.addEventListener('pagehide', saveNow);
+  // 브라우저가 저장 내용을 함부로 지우지 않게 요청(지원하는 곳만)
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
   // ---------- 숫자 모양 ----------
   const fp = (x) => (x == null || !isFinite(x)) ? '-' : x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -36,7 +53,7 @@
 
   // ---------- 시장 상태 ----------
   const M = { last: 0, prevLast: 0, mark: 0, index: 0, asks: [], bids: [], tick: null, fund: null, trades: [] };
-  const mkt = () => ({ asks: M.asks, bids: M.bids, last: M.last, mark: M.mark || M.last, t: Date.now() });
+  const mkt = () => ({ asks: M.asks, bids: M.bids, last: M.last, mark: M.mark || M.last, t: nowT() });
 
   // ---------- 알림 ----------
   let actx;
@@ -142,25 +159,30 @@
   }
 
   // ---------- 시세 받기 ----------
-  Feed.on('status', (s) => { $('hDot').className = 'dot ' + s; $('hDot').title = { live: '실시간 연결됨', reconnecting: '다시 연결 중', connecting: '연결 중', off: '끊김' }[s] || s; });
-  Feed.on('ticker', (d) => { M.tick = d; if (!M.last) setLast(d.last); });
-  Feed.on('index', (d) => { M.index = d.index; });
-  Feed.on('funding', (d) => { M.fund = d; });
-  Feed.on('book', (d) => { M.asks = d.asks; M.bids = d.bids; dirtyBook = true; });
-  Feed.on('candle', (b) => { if (b.tf === P.tf && hasChart) Chart.update(b); });
+  Feed.on('status', (s) => { if (mode !== 'live') return; $('hDot').className = 'dot ' + s; $('hDot').title = { live: '실시간 연결됨', reconnecting: '다시 연결 중', connecting: '연결 중', off: '끊김' }[s] || s; });
+  Feed.on('ticker', (d) => { if (mode !== 'live') return; M.tick = d; if (!M.last) setLast(d.last); });
+  Feed.on('index', (d) => { if (mode !== 'live') return; M.index = d.index; });
+  Feed.on('funding', (d) => { if (mode !== 'live') return; M.fund = d; });
+  Feed.on('book', (d) => { if (mode !== 'live') return; M.asks = d.asks; M.bids = d.bids; dirtyBook = true; });
+  Feed.on('candle', (b) => { if (mode !== 'live') return; if (b.tf === P.tf && hasChart) Chart.update(b); });
   Feed.on('trade', (d) => {
+    if (mode !== 'live') return;
     setLast(d.px);
     M.trades.unshift(d); if (M.trades.length > 60) M.trades.length = 60;
     dirtyTrades = true;
     if (hasChart) Chart.tick(d.px, d.qty, d.ts);
+    if (catching) return; // 꺼져 있던 동안을 맞추는 중에는 엔진에 넣지 않음(끝나면 이어서)
     if (S.orders.length || PS().some((p) => p.tp || p.sl)) {
       const before = S.fills.length;
       const done = Engine.onTrade(S, d.px, mkt());
       if (done.length) { announceFills(before); afterChange(); }
     }
+    S.seenT = d.ts || Date.now(); dirty = true;
   });
   Feed.on('mark', (d) => {
+    if (mode !== 'live') return;
     M.mark = d.mark;
+    if (catching) return;
     const before = S.fills.length;
     const r = Engine.onMark(S, d.mark, mkt());
     if (S.fills.length !== before) {
@@ -207,30 +229,32 @@
     $('midPx').className = lastDir > 0 ? 'up' : lastDir < 0 ? 'down' : '';
     if (!slow) return;
     const t = M.tick;
-    if (t && t.open24h) { const ch = M.last - t.open24h; $('hChg').textContent = fs(ch, 1) + ' (' + fs(ch / t.open24h * 100) + '%)'; $('hChg').className = cls(ch); }
-    if (t) { $('hHigh').textContent = fp(t.high24h); $('hLow').textContent = fp(t.low24h); $('hVol').textContent = big(t.vol24h); $('hTurn').textContent = big(t.turnover24h); }
+    if (mode === 'replay') { for (const id of ['hChg', 'hHigh', 'hLow', 'hVol', 'hTurn']) $(id).textContent = '-'; }
+    else if (t && t.open24h) { const ch = M.last - t.open24h; $('hChg').textContent = fs(ch, 1) + ' (' + fs(ch / t.open24h * 100) + '%)'; $('hChg').className = cls(ch); }
+    if (t && mode === 'live') { $('hHigh').textContent = fp(t.high24h); $('hLow').textContent = fp(t.low24h); $('hVol').textContent = big(t.vol24h); $('hTurn').textContent = big(t.turnover24h); }
     $('hMark').textContent = fp(M.mark); $('midMark').textContent = '마크 ' + fp(M.mark);
     $('hIdx').textContent = fp(M.index);
     if (M.fund) {
       $('hFund').textContent = (M.fund.rate * 100).toFixed(4) + '%';
       $('hFund').className = cls(M.fund.rate);
-      const left = Math.max(0, M.fund.next - Date.now());
+      const left = Math.max(0, M.fund.next - nowT());
       $('hFundT').textContent = hms(left);
     }
-    document.title = fp(M.last) + ' BTCUSDT · 순환매 연습';
+    document.title = fp(M.last) + (mode === 'replay' ? ' 재생' : '') + ' BTCUSDT · 순환매 연습';
   }
   const hms = (ms) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
   function countdown() {
     const ms = Feed.TF_MS[P.tf];
-    const left = ms - (Date.now() % ms);
+    const left = ms - (nowT() % ms);
     $('cdown').textContent = P.tf === '1d' ? '' : '봉 마감 ' + (left >= 3600e3 ? hms(left) : hms(left).slice(3));
   }
   // 펀딩 시각이 지나면 그때 펀딩비를 계산(앱이 켜져 있을 때만)
   function fundingTick() {
     const f = M.fund;
     if (!f || !f.next) return;
-    if (Date.now() >= f.next && P.lastFunding < f.next) {
-      P.lastFunding = f.next; save();
+    if (mode !== 'live' || catching) return;
+    if (Date.now() >= f.next && (S.lastFundT || 0) < f.next) {
+      S.lastFundT = f.next; save();
       if (PS().length && M.mark) {
         const amt = Engine.applyFunding(S, f.rate, M.mark, f.next);
         toast('펀딩비 ' + (amt > 0 ? '냄' : '받음'), fu(Math.abs(amt), 4) + ' USDT (' + (f.rate * 100).toFixed(4) + '%)', amt > 0 ? 'warn' : 'ok');
@@ -374,6 +398,7 @@
   }
 
   function submit(side) {
+    if (catching) { toast('잠깐만요', '꺼져 있던 동안의 시세로 맞추는 중이에요', 'warn'); return; }
     if (!M.last) { toast('아직 시세가 없어요', '연결될 때까지 잠깐 기다려 주세요', 'warn'); return; }
     const close = P.oc === 'close';
     let qty = Engine.floorQ(qtyBTC(side));
@@ -470,7 +495,7 @@
     const risk = mr == null ? 0 : Math.min(100, 100 / mr);
     $('acMRbar').style.width = Math.max(2, risk) + '%';
     $('acMRbar').style.background = mr == null || mr > 3 ? 'var(--up)' : mr > 1.5 ? 'var(--warn)' : 'var(--down)';
-    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const d0 = new Date(nowT()); d0.setHours(0, 0, 0, 0);
     const today = S.bills.filter((b) => b.t >= d0.getTime() && /손익|수수료|펀딩|청산/.test(b.type)).reduce((a, b) => a + b.amt, 0);
     $('acToday').textContent = fs(today); $('acToday').className = cls(today);
     const inv = Engine.invested(S), tot = eq - inv;
@@ -479,7 +504,7 @@
     updateOrderInfo();
   }
   $('btnReset').onclick = () => {
-    openModal('모의 자금 다시 설정', '<p>지금 포지션·미체결·기록을 모두 지우고 새 돈으로 시작합니다. 되돌릴 수 없어요.</p>' +
+    openModal((mode === 'replay' ? '재생 계좌' : '실시간 계좌') + ' 초기화', '<p>' + (mode === 'replay' ? '과거 재생' : '실시간') + ' 계좌의 포지션·미체결·기록을 모두 지우고 새 돈으로 시작합니다. 되돌릴 수 없어요.</p>' +
       '<label class="sel">시작 금액(USDT) <input id="rsAmt" inputmode="decimal" value="' + S.seed + '"></label>' +
       '<div class="seg"><button data-a="1000">1,000</button><button data-a="10000">10,000</button></div>' +
       '<button class="go" id="rsGo">새로 시작</button>');
@@ -489,6 +514,8 @@
       if (!(a >= 10 && a <= 1e8)) { toast('금액 확인', '10 ~ 1억 USDT 사이로 넣어 주세요', 'warn'); return; }
       const keep = { lev: S.lev, mode: S.mode, feeM: S.feeM, feeT: S.feeT, fillRule: S.fillRule, tiers: S.tiers };
       S = Object.assign(Engine.create(a, S.posMode), keep);
+      if (mode === 'replay') SR = S; else { SL = S; SL.seenT = Date.now(); SL.lastFundT = Date.now(); }
+      posKey = ''; lotsOpen.clear();
       closeModal(); afterChange(); drawModeBtns(); toast('새로 시작', fu(a) + ' USDT', 'ok');
     };
   };
@@ -599,7 +626,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     const before = S.fills.length;
-    if (b.dataset.cx) { Engine.cancel(S, b.dataset.cx, Date.now()); toast('주문 취소', '', ''); afterChange(); return; }
+    if (b.dataset.cx) { Engine.cancel(S, b.dataset.cx, nowT()); toast('주문 취소', '', ''); afterChange(); return; }
     const row = b.closest('tr[data-ps]');
     const p = row ? S.pos[row.dataset.ps] : null;
     if (!p) return;
@@ -648,7 +675,7 @@
     const p = S.pos[side]; if (!p) return;
     openModal(sideName(side) + ' 격리 증거금 조정', '<div class="row"><span>지금 증거금</span><b>' + fu(p.margin) + '</b></div><div class="row"><span>가능 잔고</span><b>' + fu(Engine.available(S, M.mark)) + '</b></div>' +
       '<label class="sel">금액(USDT, 빼려면 -) <input id="mgA" inputmode="decimal"></label><button class="go" id="mgGo">확인</button>');
-    $('mgGo').onclick = () => { const r = Engine.addMargin(S, side, parse($('mgA').value), M.mark || M.last, Date.now()); if (!r.ok) { toast('안 됨', r.msg, 'bad'); return; } closeModal(); afterChange(); };
+    $('mgGo').onclick = () => { const r = Engine.addMargin(S, side, parse($('mgA').value), M.mark || M.last, nowT()); if (!r.ok) { toast('안 됨', r.msg, 'bad'); return; } closeModal(); afterChange(); };
   }
 
   // ---------- USDT 충전·빼기 ----------
@@ -663,7 +690,7 @@
     const go = (sign) => {
       const a = parse($('dpA').value);
       if (!(a > 0)) { toast('금액을 넣어 주세요', '', 'warn'); return; }
-      const r = Engine.deposit(S, sign * a, mk, Date.now());
+      const r = Engine.deposit(S, sign * a, mk, nowT());
       if (!r.ok) { toast('안 됨', r.msg, 'bad'); return; }
       closeModal(); afterChange(); toast(sign > 0 ? '충전 완료' : '빼기 완료', fu(a) + ' USDT · 지갑 ' + fu(S.cash), 'ok');
     };
@@ -672,7 +699,7 @@
   }
   $('btnDeposit').onclick = depositModal;
 
-  $('btnCancelAll').onclick = () => { if (!S.orders.length) return; Engine.cancelAll(S, Date.now()); toast('미체결 모두 취소', '', ''); afterChange(); };
+  $('btnCancelAll').onclick = () => { if (!S.orders.length) return; Engine.cancelAll(S, nowT()); toast('미체결 모두 취소', '', ''); afterChange(); };
   $('btnCloseAll').onclick = () => {
     const ps = PS(); if (!ps.length) { toast('포지션이 없습니다', '', 'warn'); return; }
     const before = S.fills.length;
@@ -720,10 +747,241 @@
     };
   };
 
+  // ---------- 가상 호가(재생·따라잡기용): 체결가 둘레에 0.1 간격, 층마다 2 BTC ----------
+  function fakeBook(px) {
+    const a = [], b = [];
+    for (let i = 0; i < 20; i++) { a.push([Math.round((px + 0.1 * (i + 1)) * 10) / 10, 2]); b.push([Math.round((px - 0.1 * i) * 10) / 10, 2]); }
+    return { asks: a, bids: b };
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const kst = (t) => { const d = new Date(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+  const durTxt = (ms) => { const m = Math.round(ms / 60e3), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? d + '일 ' + (h % 24) + '시간' : h ? h + '시간 ' + (m % 60) + '분' : m + '분'; };
+
+  // ---------- 꺼져 있던 동안 따라잡기(오버나잇) ----------
+  // 앱이 꺼져 있거나 폰 화면이 꺼져 멈춘 사이의 실제 1분봉(3일 넘으면 15분봉)과 마크 가격 봉으로
+  // 지정가 체결·조건부·TP/SL·강제 청산을 그 시각 순서대로 맞추고, 그 사이 펀딩비도 실제 값으로 계산한다.
+  let catching = false;
+  async function catchUp() {
+    if (catching || mode !== 'live') return;
+    const A = SL, from = A.seenT || 0, now = Date.now();
+    if (!from || now - from < 90e3) { A.seenT = now; return; }
+    if (!Engine.list(A).length && !A.orders.length) { A.seenT = now; A.lastFundT = Math.max(A.lastFundT || 0, now); return; }
+    catching = true;
+    const bar = $('catchBar');
+    bar.classList.remove('hide');
+    const say = (pc) => { bar.textContent = '꺼져 있던 ' + durTxt(now - from) + ' 동안의 실제 시세로 주문·청산·펀딩을 맞추는 중… ' + pc + '%'; };
+    say(0);
+    const fills0 = A.fills.length, hist0 = A.posHist.length;
+    let fundTot = 0, liq = false, err = null;
+    try {
+      const tf = now - from <= 3 * 86400e3 ? '1m' : '15m', ms = Feed.TF_MS[tf];
+      const fund = await Feed.fundingHist(from, now).catch(() => []);
+      let fi = 0;
+      const doFunding = (upto, mark) => {
+        while (fi < fund.length && fund[fi].t <= upto) {
+          const f = fund[fi++];
+          if (f.t > (A.lastFundT || 0) && f.t > from && Engine.list(A).length && mark > 0) fundTot += Engine.applyFunding(A, f.rate, mark, f.t);
+          A.lastFundT = Math.max(A.lastFundT || 0, f.t);
+        }
+      };
+      let t = Math.floor(from / ms) * ms;
+      while (t < now) {
+        const [cs, mcs] = await Promise.all([Feed.range(tf, t), Feed.markRange(tf, t).catch(() => [])]);
+        if (!cs.length) break;
+        const mm = new Map(mcs.map((c) => [c.time, c]));
+        for (const c of cs) {
+          const m = mm.get(c.time) || c;
+          doFunding(c.time, m.open);
+          const lp = Replay.pathOf(c), mp = Replay.pathOf(m);
+          for (let i = 0; i < 4; i++) {
+            const ts = c.time + Math.round(Replay.OFF[i] / 60e3 * ms);
+            const mk = Object.assign(fakeBook(lp[i]), { last: lp[i], mark: mp[i], t: ts });
+            if (A.orders.length || Engine.list(A).some((p) => p.tp || p.sl)) Engine.onTrade(A, lp[i], mk);
+            const r = Engine.onMark(A, mp[i], mk);
+            if (r && r.liq) liq = true;
+          }
+          A.seenT = c.time + ms;
+        }
+        t = cs[cs.length - 1].time + ms;
+        say(Math.min(99, Math.round((t - from) / Math.max(1, now - from) * 100)));
+        if (!Engine.list(A).length && !A.orders.length) break;
+        await sleep(120);
+      }
+      doFunding(now, M.mark || M.last || 0);
+    } catch (e) { err = e; }
+    A.seenT = Date.now();
+    catching = false;
+    bar.classList.add('hide');
+    afterChange(); drawModeBtns();
+    const added = Math.max(0, A.fills.length - fills0);
+    if (err) toast('따라잡기 일부 실패', '시세 기록을 받지 못했어요(' + err.message + '). 받은 데까지만 맞췄어요.', 'bad');
+    if (!added && !fundTot && !liq) { toast('꺼져 있던 ' + durTxt(now - from) + ' 동안', '체결·청산 없음. 포지션 그대로예요.', 'ok'); return; }
+    const rows = A.fills.slice(0, Math.min(added, 50)).map((f) => '<div class="row"><span>' + dtm(f.t) + ' ' + esc(f.act || '') + ' ' + (f.ps ? sideName(f.ps) + ' ' : '') + (f.side === 'buy' ? '매수' : '매도') + ' ' + fq(f.qty) + ' @ ' + fp(f.px) + '</span><b class="' + cls(f.pnl) + '">' + (f.pnl ? fs(f.pnl) : '') + '</b></div>').join('');
+    openModal('꺼져 있던 동안 일어난 일', '<p>' + kst(from) + ' ~ ' + kst(now) + ' (' + durTxt(now - from) + ')</p>' +
+      (liq ? '<p class="down"><b>강제 청산이 있었어요.</b> 포지션 기록에서 확인하세요.</p>' : '') +
+      (added ? rows : '<p>체결 없음</p>') + (fundTot ? '<div class="row"><span>펀딩비 합계</span><b class="' + cls(-fundTot) + '">' + fs(-fundTot, 4) + ' USDT</b></div>' : '') +
+      '<p class="note">1분 안에서 가격이 움직인 순서는 알 수 없어, 양봉은 시가→저가→고가→종가, 음봉은 시가→고가→저가→종가로 봤어요. 청산은 마크 가격 봉으로 계산했어요.</p><button class="go" id="cuOk">확인</button>');
+    $('cuOk').onclick = closeModal;
+    hist0;
+  }
+
+  // ---------- 과거 차트 재생 연습(실시간 계좌와 따로) ----------
+  const FUND_MS = 8 * 3600e3;
+  let RF = { next: 0, rates: new Map() }, curMin = null;
+  function replayTick(q) {
+    const px = q.px, ts = q.ts;
+    const bk = fakeBook(px);
+    M.asks = bk.asks; M.bids = bk.bids; dirtyBook = true;
+    setLast(px); M.mark = q.mark; M.index = q.mark;
+    M.trades.unshift({ px, qty: q.qty, ts, side: px >= M.prevLast ? 'buy' : 'sell' }); if (M.trades.length > 60) M.trades.length = 60; dirtyTrades = true;
+    const mnt = Math.floor(ts / 60e3) * 60e3;
+    if (!curMin || curMin.time !== mnt) curMin = { time: mnt, open: px, high: px, low: px, close: px, volume: 0 };
+    curMin.high = Math.max(curMin.high, px); curMin.low = Math.min(curMin.low, px); curMin.close = px; curMin.volume += q.qty;
+    if (hasChart) Chart.tick(px, q.qty, ts, true);
+    // 펀딩 시각(UTC 0·8·16시)을 지나면 그때 펀딩비
+    while (RF.next && ts >= RF.next) {
+      const rate = RF.rates.has(RF.next) ? RF.rates.get(RF.next) : 0.0001;
+      if (PS().length && (S.lastFundT || 0) < RF.next) {
+        const amt = Engine.applyFunding(S, rate, q.mark, RF.next);
+        toast('펀딩비 ' + (amt > 0 ? '냄' : '받음'), fu(Math.abs(amt), 4) + ' USDT (' + (rate * 100).toFixed(4) + '%' + (RF.rates.has(RF.next) ? '' : ', 기록 없어 0.01%로 계산') + ')', amt > 0 ? 'warn' : 'ok');
+        afterChange();
+      }
+      S.lastFundT = RF.next; RF.next += FUND_MS;
+    }
+    M.fund = { rate: RF.rates.has(RF.next) ? RF.rates.get(RF.next) : 0.0001, next: RF.next };
+    const before = S.fills.length;
+    const mk = Object.assign(bk, { last: px, mark: q.mark, t: ts });
+    if (S.orders.length || PS().some((p) => p.tp || p.sl)) Engine.onTrade(S, px, mk);
+    const r = Engine.onMark(S, q.mark, mk);
+    if (S.fills.length !== before) {
+      announceFills(before);
+      if (r && r.liq) { toast('강제 청산되었습니다', '유지증거금률이 100% 아래로 내려갔어요.', 'bad'); Replay.play(false); }
+      afterChange();
+    }
+    dirtyAcct = true; dirtyHead = true;
+  }
+  async function histN(tf, end, pages) {
+    let out = [];
+    let e = end;
+    for (let i = 0; i < pages; i++) {
+      const b = await Feed.history(tf, e, true);
+      if (!b.length) break;
+      out = b.concat(out); e = b[0].time;
+    }
+    return out;
+  }
+  let rpLoadSeq = 0;
+  async function loadReplayChart() {
+    if (!hasChart) return;
+    const my = ++rpLoadSeq;
+    const tf = P.tf, tfMs = Feed.TF_MS[tf], t = Replay.t;
+    const b0 = Math.floor(t / tfMs) * tfMs, m0 = Math.floor(t / 60e3) * 60e3;
+    $('legend').textContent = '과거 차트 불러오는 중…';
+    try {
+      const bars = await histN(tf, b0, 3);
+      if (b0 < m0) await Replay.fetchM1(b0, m0);
+      if (my !== rpLoadSeq) return;
+      const parts = Replay.m1Cached(b0, Math.floor(Replay.t / 60e3) * 60e3);
+      if (curMin && curMin.time >= b0) parts.push(curMin);
+      if (parts.length) bars.push({ time: b0, open: parts[0].open, high: Math.max(...parts.map((x) => x.high)), low: Math.min(...parts.map((x) => x.low)), close: parts[parts.length - 1].close, volume: parts.reduce((a, x) => a + x.volume, 0) });
+      Chart.setBars(bars, tfMs, (oldest) => Feed.history(tf, oldest, true));
+      Chart.setMA(P.ma); drawLines(); Chart.setFills(S.fills);
+      legend(Chart.lastBar(), Chart.maAt(Chart.barsCount - 1));
+    } catch (e) { $('legend').textContent = '과거 차트를 받지 못했어요(' + e.message + ')'; }
+  }
+  function rpClock(t) {
+    $('rpClock').textContent = kst(t) + ':' + p2(new Date(t).getSeconds());
+    $('rpPlay').textContent = Replay.playing ? '⏸ 멈춤' : '▶ 재생';
+    $('rpPlay').classList.toggle('on', Replay.playing);
+    $('rpMsg').textContent = Replay.ended ? '지금 시각까지 왔어요' : Replay.waiting ? '과거 시세 받는 중…' : '';
+    dirtyHead = true;
+  }
+  async function enterReplay(startMs, fresh, bal) {
+    if (catching) { toast('잠깐만요', '꺼져 있던 동안을 맞추는 중이에요', 'warn'); return; }
+    saveNow();
+    startMs = Math.floor(startMs / 60e3) * 60e3;
+    if (fresh || !SR) {
+      const keep = { lev: SL.lev, mode: SL.mode, feeM: SL.feeM, feeT: SL.feeT, fillRule: SL.fillRule, tiers: SL.tiers };
+      SR = Object.assign(Engine.create(bal || 10000, SL.posMode), keep);
+      SR.lastFundT = startMs;
+      RS = { startMs, t: startMs };
+    }
+    mode = 'replay'; S = SR;
+    Feed.stop();
+    document.body.classList.add('replaying');
+    $('rbar').classList.remove('hide');
+    $('hDot').className = 'dot replay'; $('hDot').title = '과거 재생 중';
+    $('hSrc').textContent = '과거 재생'; $('fSrc').textContent = 'OKX 과거 1분봉';
+    M.asks = []; M.bids = []; M.trades = []; M.last = 0; M.prevLast = 0; M.mark = 0; M.index = 0; M.tick = null; M.fund = null; curMin = null;
+    posKey = ''; lotsOpen.clear(); afterChange(); drawModeBtns(); setOC(P.oc);
+    RF = { next: Math.ceil((startMs + 1) / FUND_MS) * FUND_MS, rates: new Map() };
+    Feed.fundingHist(startMs, Math.min(Date.now(), startMs + 400 * 86400e3)).then((list) => { for (const f of list) RF.rates.set(f.t, f.rate); }).catch(() => {});
+    $('rpSpeed').value = String(P.rpSpeed || 60);
+    await Replay.start(startMs, {
+      onTick: replayTick,
+      onClock: (t) => { rpClock(t); if (RS) RS.t = t; },
+      onEnd: () => toast('재생 끝', '지금 시각까지 왔어요. 실시간으로 돌아가려면 나가기를 누르세요.', ''),
+      onError: (e) => toast('과거 시세를 못 받았어요', e.message + ' · 잠시 뒤 다시 시도합니다', 'warn'),
+    }, { speed: P.rpSpeed || 60 });
+    Replay.stepTo(startMs); // 시작 시각의 첫 가격을 바로 보여 줌(멈춘 채로도 주문할 수 있게)
+    await loadReplayChart();
+    toast('과거 재생 시작', kst(startMs) + '부터 · ▶ 재생을 누르세요', 'ok');
+  }
+  function exitReplay() {
+    if (mode !== 'replay') return;
+    if (Replay.on) RS = Object.assign({}, RS, { t: Replay.t });
+    Replay.stop();
+    mode = 'live'; S = SL;
+    document.body.classList.remove('replaying');
+    $('rbar').classList.add('hide');
+    posKey = ''; lotsOpen.clear(); curMin = null;
+    saveNow(); afterChange(); drawModeBtns(); setOC(P.oc);
+    startFeed();
+    catchUp();
+  }
+  function replayModal() {
+    if (mode === 'replay') { exitReplay(); return; }
+    const now = Date.now();
+    const def = new Date(now - 7 * 86400e3);
+    const dIso = def.getFullYear() + '-' + p2(def.getMonth() + 1) + '-' + p2(def.getDate());
+    openModal('과거 차트 재생 연습', '<p>고른 시각부터 실제 OKX 1분봉으로 차트·호가·체결을 다시 흘려보내며 연습합니다. <b>실시간 계좌와 따로인 재생 계좌</b>를 씁니다. 재생 중 실시간 계좌는 멈춰 있다가, 나오면 그동안의 시세로 맞춥니다.</p>' +
+      (RS && SR ? '<button class="go" id="rpCont">이어서 하기 · ' + kst(RS.t) + ' (재생 계좌 포지션 ' + Engine.list(SR).length + '개 · 지갑 ' + fu(SR.cash) + ' USDT)</button><p class="note">또는 새로 시작:</p>' : '') +
+      '<div class="seg"><button data-ago="1">1일 전</button><button data-ago="7">1주 전</button><button data-ago="30">1달 전</button><button data-ago="90">3달 전</button><button data-ago="365">1년 전</button><button data-ago="rand">무작위(최근 2년)</button></div>' +
+      '<label class="sel">날짜 <input type="date" id="rpD" value="' + dIso + '" min="2020-03-01" max="' + new Date(now).toISOString().slice(0, 10) + '"></label>' +
+      '<label class="sel">시각(한국) <input type="time" id="rpT" value="09:00"></label>' +
+      '<label class="sel">재생 계좌 시작 금액(USDT) <input id="rpBal" inputmode="decimal" value="10000"></label>' +
+      '<button class="go" id="rpGo">새로 시작</button>');
+    document.querySelectorAll('[data-ago]').forEach((b) => b.onclick = () => {
+      let t;
+      if (b.dataset.ago === 'rand') t = now - (2 * 3600e3 + Math.random() * (730 * 86400e3 - 2 * 3600e3)); else t = now - (+b.dataset.ago) * 86400e3;
+      const d = new Date(t);
+      $('rpD').value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+      $('rpT').value = p2(d.getHours()) + ':' + p2(d.getMinutes());
+    });
+    if ($('rpCont')) $('rpCont').onclick = () => { closeModal(); enterReplay(RS.t, false); };
+    $('rpGo').onclick = () => {
+      const t = new Date($('rpD').value + 'T' + ($('rpT').value || '09:00')).getTime();
+      const bal = parse($('rpBal').value);
+      if (!(t > Date.UTC(2020, 1, 29)) || t > Date.now() - 3600e3) { toast('시각 확인', '2020년 3월 ~ 1시간 전 사이로 골라 주세요', 'warn'); return; }
+      if (!(bal >= 10 && bal <= 1e8)) { toast('금액 확인', '10 ~ 1억 USDT 사이로 넣어 주세요', 'warn'); return; }
+      closeModal(); enterReplay(t, true, bal);
+    };
+  }
+  $('btnReplay').onclick = replayModal;
+  $('rpExit').onclick = exitReplay;
+  $('rpPlay').onclick = () => { Replay.play(); rpClock(Replay.t); };
+  $('rpSpeed').onchange = () => { P.rpSpeed = +$('rpSpeed').value; Replay.setSpeed(P.rpSpeed); save(); };
+  $('rpStep').onclick = () => {
+    const ms = Feed.TF_MS[P.tf], to = (Math.floor(Replay.t / ms) + 1) * ms - 1;
+    Replay.stepTo(to); rpClock(Replay.t);
+    if (Replay.t < to) toast('다음 봉까지 시세를 받는 중', '한 번 더 누르면 이어서 갑니다', '');
+  };
+
   // ---------- 시간봉·보기 ----------
   function setTf(tf) {
     P.tf = tf; save();
     document.querySelectorAll('[data-tf]').forEach((b) => b.classList.toggle('on', b.dataset.tf === tf));
+    if (mode === 'replay') { loadReplayChart(); return; }
     Feed.setTf(tf);
     loadChart();
   }
@@ -734,8 +992,9 @@
   $('tgClick').onchange = () => { P.clickPx = $('tgClick').checked; save(); };
 
   function startFeed() {
+    if (mode !== 'live') return;
     const name = P.src === 'okx' ? 'OKX' : '바이낸스';
-    $('hSrc').textContent = name; $('fSrc').textContent = name;
+    $('hSrc').textContent = name; $('fSrc').textContent = name + ' 공개 데이터';
     M.asks = []; M.bids = []; M.trades = []; M.last = 0; M.mark = 0; M.fund = null;
     Feed.start(P.src, P.tf);
     loadChart();
@@ -747,10 +1006,17 @@
   document.querySelectorAll('[data-tf]').forEach((b) => b.classList.toggle('on', b.dataset.tf === P.tf));
   setOC(P.oc); setKind(P.kind); drawModeBtns();
   startFeed();
+  catchUp(); // 꺼져 있던 동안 따라잡기
   if (window.updButton) $('upd').innerHTML = 'v' + APP_VERSION + ' ' + window.updButton(APP_VERSION);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('resize', () => { dirtyBook = true; });
   // 화면을 다시 열면 놓친 사이 가격을 따라잡도록 시세를 새로 연결
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && (Feed.status === 'off' || Feed.status === 'reconnecting')) startFeed(); });
-  window.__sim = { get S() { return S; }, M, Engine };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || mode !== 'live') return;
+    if (Feed.status === 'off' || Feed.status === 'reconnecting') startFeed();
+    catchUp();
+  });
+  // 폰 화면이 꺼져 멈췄다 돌아온 경우 등: 마지막으로 처리한 시세가 90초 넘게 지났으면 따라잡기
+  setInterval(() => { if (mode === 'live' && !catching && SL.seenT && Date.now() - SL.seenT > 90e3 && (Engine.list(SL).length || SL.orders.length)) catchUp(); }, 5000);
+  window.__sim = { get S() { return S; }, get SL() { return SL; }, get SR() { return SR; }, get mode() { return mode; }, M, Engine, Replay, catchUp };
 })();

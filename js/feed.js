@@ -23,8 +23,8 @@ const Feed = (() => {
   }
 
   // 과거 봉: endMs 이전(없으면 최근) 봉을 오래된 것부터
-  async function history(tfName, endMs) {
-    if (src === 'okx') {
+  async function history(tfName, endMs, forceOkx) {
+    if (src === 'okx' || forceOkx) {
       const bar = OKX_BAR[tfName];
       const base = 'https://www.okx.com/api/v5/market/';
       let rows;
@@ -38,6 +38,36 @@ const Feed = (() => {
     const u = 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=' + tfName + '&limit=' + (endMs ? 500 : 600) + (endMs ? '&endTime=' + (endMs - 1) : '');
     const rows = await getJSON(u);
     return rows.map((r) => ({ time: r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], done: r[6] < Date.now() }));
+  }
+
+  // ---- 과거 데이터(재생·꺼져 있던 동안 따라잡기용, 항상 OKX 공개 API) ----
+  const OKX = 'https://www.okx.com/api/v5/';
+  const rowsToBars = (rows) => rows.map((r) => ({ time: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: r.length > 6 ? +r[6] : 0 })).reverse();
+  // startMs부터 앞으로 봉 최대 100개(오래된 것부터). bar: '1m' 등
+  async function range(tfName, startMs) {
+    const ms = TF_MS[tfName];
+    const j = await getJSON(OKX + 'market/history-candles?instId=BTC-USDT-SWAP&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (startMs + 100 * ms));
+    return rowsToBars(j.data || []).filter((b) => b.time >= startMs);
+  }
+  // 마크 가격 봉(청산 계산용)
+  async function markRange(tfName, startMs) {
+    const ms = TF_MS[tfName];
+    const j = await getJSON(OKX + 'market/history-mark-price-candles?instId=BTC-USDT-SWAP&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (startMs + 100 * ms));
+    return rowsToBars(j.data || []).filter((b) => b.time >= startMs);
+  }
+  // 실제 펀딩비 기록 [{t, rate}] 오래된 것부터 (OKX는 최근 약 3달만 줌)
+  async function fundingHist(fromMs, toMs) {
+    const out = [];
+    let after = toMs + 1;
+    for (let i = 0; i < 12; i++) {
+      const j = await getJSON(OKX + 'public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=' + after);
+      const d = j.data || [];
+      if (!d.length) break;
+      for (const x of d) { const t = +x.fundingTime; if (t >= fromMs && t <= toMs) out.push({ t, rate: +(x.realizedRate || x.fundingRate) }); }
+      after = +d[d.length - 1].fundingTime;
+      if (after < fromMs) break;
+    }
+    return out.sort((a, b) => a.t - b.t);
   }
 
   async function tiers() {
@@ -167,5 +197,5 @@ const Feed = (() => {
     }
   }
 
-  return { on, start, stop, setTf, history, tiers, TF_MS, get src() { return src; }, get tf() { return tf; }, get status() { return state.status; } };
+  return { on, start, stop, setTf, history, range, markRange, fundingHist, tiers, TF_MS, get src() { return src; }, get tf() { return tf; }, get status() { return state.status; } };
 })();

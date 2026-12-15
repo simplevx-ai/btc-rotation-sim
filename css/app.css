@@ -1,17 +1,20 @@
 /* 비트코인 순환매 연습 — OKX 거래 화면을 따른 검은 바탕 3단 화면 */
 :root {
   --bg: #000; --p: #0b0b0b; --p2: #141414; --p3: #1c1c1c; --line: #1f1f1f;
-  --tx: #f2f2f2; --tx2: #8b8b8b; --tx3: #7d7d7d;
-  --up: #25a750; --down: #ca3f64; --upbg: rgba(37,167,80,.14); --downbg: rgba(202,63,100,.14);
+  --tx: #f2f2f2; --tx2: #a3a3a3; --tx3: #9a9a9a;
+  --up: #25a750; --down: #e0577c; --upbg: rgba(37,167,80,.14); --downbg: rgba(224,87,124,.14);
   --warn: #f0a33a; --acc: #fff;
+  /* 매수·매도 버튼 바탕: 흰 글씨가 잘 보이게 조금 진하게 */
+  --upbtn: #17803c; --downbtn: #b3304f;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 }
-body.c-kr { --up: #f6465d; --down: #3b82f6; --upbg: rgba(246,70,93,.14); --downbg: rgba(59,130,246,.15); }
+body.c-kr { --upbtn: #d42e45; --downbtn: #2563eb; --up: #f6465d; --down: #3b82f6; --upbg: rgba(246,70,93,.14); --downbg: rgba(59,130,246,.15); }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--tx); }
 body { font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; min-height: 100vh; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input, select { font: inherit; color: var(--tx); }
+small { font-size: 11px; } /* 작은 글씨도 11px 아래로 안 내려가게 */
 .hide { display: none !important; }
 .up { color: var(--up) !important; } .down { color: var(--down) !important; } .mut { color: var(--tx2); }
 .num { font-family: var(--mono); font-size: 12px; }
@@ -21,12 +24,14 @@ input, select { font: inherit; color: var(--tx); }
 .bar::-webkit-scrollbar { display: none; }
 .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; white-space: nowrap; }
 .brand img { width: 22px; height: 22px; border-radius: 5px; }
-.brand em { font-style: normal; font-size: 10px; color: #000; background: var(--warn); border-radius: 3px; padding: 0 4px; }
+.brand em { font-style: normal; font-size: 11px; color: #000; background: var(--warn); border-radius: 3px; padding: 0 4px; }
 .inst { display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 4px 6px; border-radius: 6px; }
 .inst:hover { background: var(--p2); }
 .inst .coin { width: 18px; height: 18px; border-radius: 50%; background: #f7931a; color: #fff; font-size: 11px; display: grid; place-items: center; font-weight: 700; }
-.inst b { font-size: 15px; } .inst small { color: var(--tx2); }
-.lv { font-size: 10px; background: var(--p3); border-radius: 3px; padding: 0 4px; color: var(--tx2); }
+.inst b { font-size: 15px; } .inst small { color: var(--tx2); font-size: 12px; }
+input::placeholder { color: var(--tx3); opacity: 1; }
+a { color: #7fb0ff; }
+.lv { font-size: 11px; background: var(--p3); border-radius: 3px; padding: 0 4px; color: var(--tx2); }
 .last { display: flex; flex-direction: column; white-space: nowrap; min-width: 96px; }
 .last b { font-size: 17px; font-family: var(--mono); }
 .last span { font-size: 11px; }
@@ -102,7 +107,7 @@ input, select { font: inherit; color: var(--tx); }
 .mrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px; }
 .acct h3 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .acct h3 small { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.acct h3 .dep { margin-left: auto; background: var(--up); color: #fff; border-radius: 5px; padding: 4px 9px; font-size: 12px; font-weight: 700; }
+.acct h3 .dep { margin-left: auto; background: var(--upbtn); color: #fff; border-radius: 5px; padding: 4px 9px; font-size: 12px; font-weight: 700; }
 .acct h3 .dep:hover { filter: brightness(1.12); }
 .mrow button { background: var(--p2); border-radius: 5px; padding: 6px; font-weight: 600; }
 .mrow button:hover { background: var(--p3); }
@@ -119,7 +124,7 @@ input, select { font: inherit; color: var(--tx); }
 .sm.on { color: #000; background: #fff; }
 .slider { margin: 4px 2px 2px; }
 .slider input { width: 100%; accent-color: #fff; margin: 0; }
-.pticks { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--tx3); }
+.pticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--tx3); }
 .pticks i { font-style: normal; cursor: pointer; } .pticks i:hover { color: var(--tx); }
 .qhint { font-size: 11px; color: var(--tx2); min-height: 16px; margin: 2px 0 6px; }
 .chk { display: flex; align-items: center; gap: 6px; color: var(--tx2); margin: 4px 0 8px; cursor: pointer; }
@@ -128,11 +133,11 @@ input, select { font: inherit; color: var(--tx); }
 .avail b { color: var(--tx); font: 12px var(--mono); }
 .obtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .obtns button { border-radius: 20px; padding: 8px 4px 6px; display: flex; flex-direction: column; align-items: center; color: #fff; }
-.obtns button b { font-size: 14px; } .obtns button small { font-size: 10.5px; opacity: .85; font-family: var(--mono); }
-.obtns .buy { background: var(--up); } .obtns .sell { background: var(--down); }
+.obtns button b { font-size: 14px; } .obtns button small { font-size: 11.5px; opacity: 1; font-family: var(--mono); }
+.obtns .buy { background: var(--upbtn); } .obtns .sell { background: var(--downbtn); }
 .obtns button:hover { filter: brightness(1.1); } .obtns button:active { transform: translateY(1px); }
-.obtns button:disabled { opacity: .35; cursor: not-allowed; }
-.fee { color: var(--tx3); font-size: 11px; margin-top: 8px; text-align: center; }
+.obtns button:disabled { opacity: .5; cursor: not-allowed; }
+.fee { color: var(--tx2); font-size: 12px; margin-top: 8px; text-align: center; }
 
 .acct { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .acct h3 { margin: 0 0 8px; font-size: 13px; } .acct h3 small { color: var(--tx2); font-weight: 400; margin-left: 4px; }
@@ -155,7 +160,7 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
 .t td { padding: 9px 10px; border-bottom: 1px solid #111; font-size: 12px; vertical-align: middle; }
 .t td.n { font-family: var(--mono); }
 .t .side { display: inline-block; width: 3px; height: 30px; vertical-align: middle; margin-right: 8px; border-radius: 2px; }
-.t .tag { font-size: 10px; background: var(--p3); color: var(--tx2); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+.t .tag { font-size: 11px; background: var(--p3); color: var(--tx2); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
 .t input.qi { width: 86px; background: var(--p2); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: 12px var(--mono); text-align: right; }
 .t .act { display: inline-flex; gap: 4px; align-items: center; }
 .t .act button { border: 1px solid #2a2a2a; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; }
@@ -219,7 +224,7 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
   .asks, .bids { min-height: 210px; }
   .bh span:nth-of-type(3), .lv3 span:nth-of-type(3) { display: none; }
   .lv3 { height: 18px; font-size: 11px; }
-  .ptabs select { font-size: 10px; }
+  .ptabs select { font-size: 11px; }
   .acct { margin-top: 12px; }
   .t th { display: none; }
   .t, .t tbody, .t tr, .t td { display: block; width: 100%; }

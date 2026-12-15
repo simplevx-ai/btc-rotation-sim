@@ -30,11 +30,52 @@ const Chart = (() => {
     try { chart.panes()[1].setHeight(90); } catch (e) {}
     maS = MA.map((m) => chart.addSeries(LW.LineSeries, { color: m.c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
     try { markers = LW.createSeriesMarkers(candle, []); } catch (e) { markers = null; }
+    resetMenu(el);
     chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r || loadingMore || noMore || !onLoadMore || !bars.length) return;
       if (r.from < 15) more();
     });
     return chart;
+  }
+
+  // 차트 처음대로: 봉 간격·오른쪽 여백·가격 자동 맞춤·아래 거래량 칸 높이를 처음 값으로, 마지막 봉으로 이동
+  function reset() {
+    if (!chart) return;
+    const ts = chart.timeScale();
+    ts.applyOptions({ rightOffset: 8, barSpacing: 7 });
+    try { chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: { top: 0.08, bottom: 0.08 } }); } catch (e) {}
+    try { chart.panes().forEach((p, i) => { if (i > 0) p.setHeight(90); p.priceScale('right').applyOptions({ autoScale: true }); }); } catch (e) {}
+    ts.scrollToPosition(8, false); // 오른쪽 여백 8칸, 바로 이동
+  }
+
+  // 오른쪽 마우스(폰은 길게 누르기)로 "차트 처음대로" 버튼 띄우기
+  function resetMenu(el) {
+    const m = document.createElement('div');
+    m.className = 'chartmenu hide';
+    m.innerHTML = '<button type="button">↺ 차트 처음대로</button>';
+    document.body.appendChild(m);
+    const hide = () => m.classList.add('hide');
+    const show = (x, y) => {
+      m.classList.remove('hide');
+      const w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = Math.max(6, Math.min(x, window.innerWidth - w - 6)) + 'px';
+      m.style.top = Math.max(6, Math.min(y, window.innerHeight - h - 6)) + 'px';
+    };
+    m.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); reset(); hide(); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); show(e.clientX, e.clientY); });
+    let lp = null, sx = 0, sy = 0;
+    const stop = () => { clearTimeout(lp); lp = null; };
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) { stop(); return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+      stop(); lp = setTimeout(() => { lp = null; show(sx, sy); }, 650);
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) stop(); }, { passive: true });
+    el.addEventListener('touchend', stop, { passive: true });
+    el.addEventListener('touchcancel', stop, { passive: true });
+    document.addEventListener('pointerdown', (e) => { if (!m.contains(e.target)) hide(); }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+    window.addEventListener('scroll', hide, { passive: true });
   }
 
   async function more() {
@@ -140,5 +181,5 @@ const Chart = (() => {
   }
   const lastBar = () => bars[bars.length - 1] || null;
 
-  return { init, setBars, update, tick, setLines, setFills, setColors, setMA, onHover, onClickPrice, lastBar, maAt, get barsCount() { return bars.length; } };
+  return { init, reset, setBars, update, tick, setLines, setFills, setColors, setMA, onHover, onClickPrice, lastBar, maAt, get barsCount() { return bars.length; } };
 })();

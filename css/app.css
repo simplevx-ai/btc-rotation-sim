@@ -65,6 +65,9 @@ a { color: #7fb0ff; }
 .legend { padding: 3px 10px; font-size: 11px; color: var(--tx2); font-family: var(--mono); min-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend b { color: var(--tx); font-weight: 400; margin-right: 8px; }
 .chartbox { flex: 1; min-height: 0; position: relative; }
+.chartmenu { position: fixed; z-index: 70; background: #1d1d1d; border: 1px solid #3a3a3a; border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.6); }
+.chartmenu button { display: block; padding: 10px 14px; min-height: 40px; font-size: 13px; color: var(--tx); border-radius: 6px; white-space: nowrap; }
+.chartmenu button:hover, .chartmenu button:focus-visible { background: #2a2a2a; outline: none; }
 .cdown { font: 11px var(--mono); color: var(--tx2); white-space: nowrap; }
 
 /* 호가 */

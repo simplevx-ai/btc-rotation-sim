@@ -1,5 +1,5 @@
 // 앱 화면 파일을 저장해 빨리 열리게 한다(시세는 항상 새로 받음).
-const CACHE = 'btcsim-v0.4.2';
+const CACHE = 'btcsim-v0.4.3';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/engine.js', 'js/feed.js', 'js/chart.js', 'js/replay.js', 'js/app.js', 'updater.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 const LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js';
 

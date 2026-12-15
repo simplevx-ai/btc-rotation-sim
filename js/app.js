@@ -190,7 +190,13 @@
   Feed.on('ticker', (d) => { if (mode !== 'live') return; M.tick = d; if (!M.last) setLast(d.last); });
   Feed.on('index', (d) => { if (mode !== 'live') return; M.index = d.index; });
   Feed.on('funding', (d) => { if (mode !== 'live') return; M.fund = d; });
-  Feed.on('book', (d) => { if (mode !== 'live') return; M.asks = d.asks; M.bids = d.bids; dirtyBook = true; });
+  Feed.on('book', (d) => {
+    if (mode !== 'live') return; M.asks = d.asks; M.bids = d.bids; dirtyBook = true;
+    // 호가가 걸어 둔 지정가에 닿으면 체결(체결이 드물어도 지정가 매도·매수가 걸려 있지 않게)
+    if (catching || !S.orders.length) return;
+    const before = S.fills.length;
+    if (Engine.crossBook(S, mkt()).length) { announceFills(before); afterChange(); updateOrderInfo(); }
+  });
   Feed.on('candle', (b) => { if (mode !== 'live') return; if (b.tf === P.tf && hasChart) Chart.update(b); });
   Feed.on('trade', (d) => {
     if (mode !== 'live') return;
@@ -298,16 +304,17 @@
     for (const [px, q] of levels) { const k = isAsk ? Math.ceil(px / g - 1e-9) * g : Math.floor(px / g + 1e-9) * g; m.set(k, (m.get(k) || 0) + q); }
     return [...m.entries()].sort((a, b) => isAsk ? a[0] - b[0] : b[0] - a[0]);
   }
-  function rowsN() { return window.innerWidth <= 720 ? 7 : Math.max(8, Math.min(16, Math.floor(($('bookView').clientHeight - 110) / 38))); }
+  // 호가는 넉넉히 그리고(위아래로 밀어서 봄), 매도 쪽은 아래(가운데 가격 쪽)부터 보이게 CSS(column-reverse)로 쌓음
+  // (줄 수는 drawBook 안에서 40으로 — 그리기 반복이 먼저 돌 수 있어 바깥 상수로 두지 않음)
   function drawBook() {
-    const g = parseFloat(P.grp) || 0.1, n = rowsN();
+    const g = parseFloat(P.grp) || 0.1, n = 40;
     const asks = group(M.asks, g, true).slice(0, n), bids = group(M.bids, g, false).slice(0, n);
     let cum = 0; const ac = asks.map((l) => (cum += l[1]));
     let cb = 0; const bc = bids.map((l) => (cb += l[1]));
     const max = Math.max(ac[ac.length - 1] || 0, bc[bc.length - 1] || 0) || 1;
     const mine = new Set(S.orders.filter((o) => o.kind === 'limit').map((o) => g <= 0.1 ? o.px : (o.side === 'sell' ? Math.ceil(o.px / g) * g : Math.floor(o.px / g) * g)));
     const row = (l, c) => '<div class="lv3' + (mine.has(l[0]) ? ' mine' : '') + '" data-px="' + l[0] + '"><i style="width:' + (c / max * 100).toFixed(1) + '%"></i><span>' + fp(l[0]) + '</span><span>' + fq(l[1]) + '</span><span>' + fq(c) + '</span></div>';
-    $('asks').innerHTML = asks.map((l, i) => row(l, ac[i])).reverse().join('');
+    $('asks').innerHTML = asks.map((l, i) => row(l, ac[i])).join(''); // 가까운 가격부터(화면에서는 아래부터 쌓임)
     $('bids').innerHTML = bids.map((l, i) => row(l, bc[i])).join('');
     const tb = cb, ta = cum, tot = tb + ta || 1;
     $('rB').textContent = 'B ' + (tb / tot * 100).toFixed(1) + '%'; $('rS').textContent = (ta / tot * 100).toFixed(1) + '% S';

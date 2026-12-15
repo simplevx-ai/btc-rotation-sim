@@ -34,7 +34,7 @@
     seed = seed > 0 ? seed : 10000;
     return {
       v: 2, seed, deposits: 0, cash: seed, lev: 10, mode: 'cross', posMode: posMode === 'net' ? 'net' : 'hedge',
-      feeM: 0.0002, feeT: 0.0005, fillRule: 'through',
+      feeM: 0.0002, feeT: 0.0005, fillRule: 'touch', fillV: 2,
       tiers: DEF_TIERS.slice(),
       pos: { long: null, short: null }, orders: [], fills: [], orderHist: [], posHist: [], bills: [],
       seq: 1, createdAt: Date.now(),
@@ -42,6 +42,8 @@
   }
   // 예전(v1, 단방향 하나짜리) 저장을 새 모양으로
   function migrate(s) {
+    // fillV 2: 지정가 체결 기준 기본값을 "닿으면 체결"로 바꿈(v0.4.3). 전에 기본값 그대로 쓰던 계좌도 한 번 바꿔 줌.
+    if (s && s.fillV !== 2) { s.fillRule = 'touch'; s.fillV = 2; }
     if (!s || s.v === 2) return s;
     const old = s.pos;
     s.pos = { long: null, short: null };
@@ -383,6 +385,28 @@
   function cancelAll(s, t, filter) { for (const o of s.orders.slice()) if (!filter || filter(o)) cancel(s, o.id, t); }
 
   // 실제 체결(거래) 하나가 들어올 때: 지정가 체결, 최근가 기준 조건부·TP/SL 확인
+  // 호가가 걸어 둔 지정가에 닿을 때(매도: 최우선 매수호가 ≥ 내 가격, 매수: 최우선 매도호가 ≤ 내 가격) 내 가격으로 체결(메이커).
+  function crossBook(s, mkt) {
+    const t = mkt.t || Date.now();
+    const out = [];
+    for (const o of s.orders.slice()) {
+      if (o.status !== 'live' || o.kind !== 'limit') continue;
+      const book = o.side === 'buy' ? mkt.asks : mkt.bids;
+      const best = book && book[0] ? book[0][0] : null;
+      if (!(best > 0)) continue;
+      if (o.side === 'buy' ? best > o.px + EPS : best < o.px - EPS) continue;
+      let q = o.qty - o.filled;
+      if (o.reduceOnly) {
+        const tp = s.pos[ordTarget(s, o).target];
+        if (!tp) { finishOrder(s, o, 'canceled', t, '포지션 없음'); continue; }
+        q = Math.min(q, tp.qty);
+      }
+      fillOrder(s, o, q, o.px, true, t);
+      finishOrder(s, o, 'filled', t);
+      out.push(o);
+    }
+    return out;
+  }
   function onTrade(s, px, mkt) {
     const t = mkt.t || Date.now();
     const out = [];
@@ -561,7 +585,7 @@
   const api = {
     QSTEP, DEF_TIERS, create, migrate, list, netPos, targetOf, tierFor, mmrFor, upnl, upnlAll, im, mm, frozen, equity, available, marginRatio,
     liqPrice, previewLiq, breakEven, roundBreakEven, roundPnl, maxQty, walkBook, applyFill, place, cancel, cancelAll,
-    onTrade, onMark, applyFunding, addMargin, deposit, invested, setPosMode, setLeverage, floorQ,
+    onTrade, crossBook, onMark, applyFunding, addMargin, deposit, invested, setPosMode, setLeverage, floorQ,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Engine = api;

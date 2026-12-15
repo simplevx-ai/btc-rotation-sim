@@ -41,7 +41,7 @@ input, select { font: inherit; color: var(--tx); }
 .icon:hover { background: var(--p2); color: var(--tx); }
 
 /* 3단 */
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) 286px 318px; grid-template-rows: minmax(430px, calc(100vh - 330px)) auto; gap: 1px; background: var(--line); }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px 318px; grid-template-rows: minmax(430px, calc(100vh - 330px)) auto; gap: 1px; background: var(--line); }
 .panel { background: var(--bg); min-width: 0; }
 .chartp { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; position: relative; }
 .bookp { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -78,7 +78,16 @@ input, select { font: inherit; color: var(--tx); }
 .asks .lv3 span:first-of-type { color: var(--down); } .bids .lv3 span:first-of-type { color: var(--up); }
 .lv3 span { position: relative; }
 .lv3.mine span:first-of-type::before { content: "●"; position: absolute; left: -9px; font-size: 7px; top: 3px; color: var(--warn); }
-.mid { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* 호가창: 매도·매수 칸을 각각 위아래로 밀어서 더 많은 가격을 봄 */
+#bookView { flex: 1; min-height: 0; flex-direction: column; }
+#bookView .bh, #bookView .ratio, #tradesView .bh { flex: none; }
+#bookView:not(.hide) { display: flex; }
+.asks, .bids { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.asks { display: flex; flex-direction: column-reverse; }
+.asks .lv3, .bids .lv3 { flex: none; }
+#tradesView:not(.hide) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#tradesView #trades { flex: 1; min-height: 0; overflow-y: auto; }
+.mid { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .mid b { font: 600 16px var(--mono); } .mid span { color: var(--tx2); font: 11px var(--mono); }
 .ratio { position: relative; display: flex; justify-content: space-between; margin: 8px 10px; height: 18px; font-size: 11px; border-radius: 3px; overflow: hidden; background: var(--downbg); }
 .ratio i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--upbg); width: 50%; transition: width .4s; }
@@ -186,7 +195,7 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
 /* 노트북 */
 @media (max-width: 1280px) { .stats div:nth-child(n+6) { display: none; } }
 @media (max-width: 1100px) {
-  .grid { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: 56vh auto auto; }
+  .grid { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: 56vh auto auto; }
   .chartp { grid-column: 1 / span 2; }
   .bookp { grid-column: 2; grid-row: 2; }
   .orderp { grid-column: 1; grid-row: 2; }
@@ -199,14 +208,15 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
   .brand span, .brand em { display: none; }
   .stats div:nth-child(n+3) { display: none; }
   .src { display: none; }
-  .grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: 46vh auto auto; }
+  .grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); grid-template-rows: 46vh auto auto; }
   .orderp { grid-column: 1; grid-row: 2; padding: 8px; }
   .bookp { grid-column: 2; grid-row: 2; }
   .ctr label:nth-of-type(3) { display: none; }
   .fld { height: 36px; padding-left: 7px; } .fld > span { min-width: 30px; font-size: 11px; }
   .fld input { font-size: 13px; }
   .obtns { grid-template-columns: 1fr; gap: 6px; }
-  .bh, .lv3 { grid-template-columns: 1.15fr 1fr; padding: 0 6px; }
+  .bh, .lv3 { grid-template-columns: 1.15fr 1fr; padding: 0 4px 0 8px; }
+  .asks, .bids { min-height: 210px; }
   .bh span:nth-of-type(3), .lv3 span:nth-of-type(3) { display: none; }
   .lv3 { height: 18px; font-size: 11px; }
   .ptabs select { font-size: 10px; }

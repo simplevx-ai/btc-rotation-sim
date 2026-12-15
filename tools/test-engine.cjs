@@ -56,9 +56,9 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   ok(!E.netPos(s) && near(s.cash, 10300), '숏 이익 +200');
 }
 
-// 5) 지정가: 뚫어야 체결, 메이커 수수료
+// 5) 지정가: "뚫어야 체결"으로 고른 경우, 메이커 수수료
 {
-  const s = E.create(10000, 'net'); s.lev = 10;
+  const s = E.create(10000, 'net'); s.lev = 10; s.fillRule = 'through';
   const r = E.place(s, { kind: 'limit', side: 'buy', qty: 0.1, px: 49000 }, book(50000));
   ok(r.ok && s.orders.length === 1, '지정가 걸기');
   ok(E.frozen(s) > 0, '주문 증거금 묶임');
@@ -71,6 +71,25 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   E.place(s, { kind: 'limit', side: 'sell', qty: 0.1, px: 49500, reduceOnly: true }, book(49000));
   E.onTrade(s, 49500, book(49500));
   ok(!E.netPos(s), '닿으면 체결 설정');
+}
+
+// 5-2) 기본값은 "닿으면 체결", 호가가 지정가에 닿아도 체결(체결이 없어도)
+{
+  const s = E.create(10000, 'net'); s.lev = 10;
+  ok(s.fillRule === 'touch', '기본 체결 기준 = 닿으면 체결');
+  ok(E.migrate({ v: 2, fillRule: 'through' }).fillRule === 'touch', '옛 계좌도 한 번 닿으면 체결로');
+  E.applyFill(s, { side: 'buy', qty: 0.1, px: 50000, t: 1 });
+  const r = E.place(s, { kind: 'limit', side: 'sell', qty: 0.1, px: 50500, reduceOnly: true }, book(50000));
+  ok(r.ok && s.orders.length === 1, '지정가 매도(정리) 걸림');
+  ok(E.crossBook(s, book(50400)).length === 0 && s.orders.length === 1, '호가가 아직 못 미치면 대기');
+  ok(E.crossBook(s, book(50500)).length === 1 && !s.pos.long, '최우선 매수호가가 내 매도 가격에 닿으면 체결·정리');
+  ok(Math.abs(s.fills[0].px - 50500) < 1e-6, '내 가격으로 체결');
+  const h = E.create(10000, 'hedge'); h.lev = 10;
+  E.applyFill(h, { side: 'buy', qty: 0.1, px: 50000, t: 1, posSide: 'long' });
+  const r2 = E.place(h, { kind: 'limit', side: 'sell', qty: 0.1, px: 50500, reduceOnly: true, posSide: 'long' }, book(50000));
+  ok(r2.ok, '양방향: 롱 정리 지정가 매도 걸림');
+  E.onTrade(h, 50500, book(50000));
+  ok(!h.pos.long, '양방향: 닿으면 롱 정리');
 }
 
 // 6) 지정가가 바로 체결되는 가격이면 테이커

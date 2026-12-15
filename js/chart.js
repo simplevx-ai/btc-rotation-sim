@@ -109,8 +109,10 @@ const Chart = (() => {
     if (!markers) return;
     const ms = fills.slice(0, 200).map((f) => ({
       time: toT(Math.floor(f.t / tfMs) * tfMs), position: f.side === 'buy' ? 'belowBar' : 'aboveBar',
-      color: f.side === 'buy' ? colors.up : colors.down, shape: f.side === 'buy' ? 'arrowUp' : 'arrowDown',
-      text: (f.side === 'buy' ? 'B' : 'S'),
+      // 12-15: 봉 색과 헷갈리지 않게 매수=노랑, 매도=분홍, 강제 청산=주황 네모 + 글자·가격
+      color: /강제/.test(f.act || '') ? '#FF8A00' : (f.side === 'buy' ? '#FFD60A' : '#FF4FD8'),
+      shape: /강제/.test(f.act || '') ? 'square' : (f.side === 'buy' ? 'arrowUp' : 'arrowDown'), size: 1.6,
+      text: (/강제/.test(f.act || '') ? '청산 ' : (f.side === 'buy' ? '매수 ' : '매도 ')) + Number(f.px).toLocaleString('en-US', { maximumFractionDigits: 2 }),
     })).filter((m) => bars.length && m.time >= toT(bars[0].time)).sort((a, b) => a.time - b.time);
     markers.setMarkers(ms);
   }

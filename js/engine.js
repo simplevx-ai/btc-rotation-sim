@@ -10,6 +10,7 @@
 //  - 지정가는 실제 체결 가격이 내 가격을 "뚫거나(기본)" "닿으면" 체결된 것으로 본다(대기 순서는 알 수 없어서).
 //  - 유지 증거금률은 OKX 공개 단계표(BTC-USDT)를 쓰고, 못 받으면 아래 기본값을 쓴다.
 //  - 교차 포지션들은 지갑 잔고를 함께 담보로 쓰고, 격리 포지션은 각자 넣은 증거금만 담보다.
+//  - 강제 청산은 담보가 0원이 될 때만(사장님 기준 12-15). 유지증거금률 100% 아래는 경고만.
 //  - 순환매용으로 진입·추매를 '차수(lot)'로 기록하고, 줄일 때는 마지막 차수부터 줄인다(LIFO).
 (function (root) {
   'use strict';
@@ -104,7 +105,7 @@
     const a = s.cash + Math.min(0, u) - cl.reduce((x, p) => x + posIm(p, mark), 0) - frozen(s);
     return Math.max(0, a);
   }
-  // 증거금률(OKX식): 담보 ÷ 유지 증거금 — 100% 아래로 가면 강제 청산
+  // 증거금률(OKX식): 담보 ÷ 유지 증거금 — 100% 아래면 경고만(강제 청산은 0원에서)
   //  p를 주면 그 포지션 기준(격리면 그 포지션만, 교차면 교차 전체), 안 주면 계좌 전체에서 가장 위험한 값
   function marginRatio(s, mark, p) {
     if (p) {
@@ -125,18 +126,18 @@
     return m > 0 ? eq / m : null;
   }
 
-  // 예상 청산가: 담보 + 손익 = 유지 증거금이 되는 가격.
+  // 예상 청산가: 담보 + 손익 = 0원이 되는 가격(증거금을 넣으면 멀어짐).
   //  격리: 그 포지션만. 교차: 교차 포지션 전부(롱·숏 함께)를 한 식으로 — 가격 P에 대해 직선이라 바로 풀린다.
   function liqPrice(s, p) {
     p = p || netPos(s);
     if (!p) return null;
     let px;
     if (p.mode === 'isolated') {
-      const q = p.qty, E = p.entry, r = mmrFor(s, q), M = p.margin;
+      const q = p.qty, E = p.entry, r = 0, M = p.margin; // 0원 기준
       px = p.side === 'long' ? (E * q - M) / (q * (1 - r)) : (E * q + M) / (q * (1 + r));
     } else {
       let a = 0, b = 0;
-      for (const x of crossList(s)) { const d = sgn(x.side); a += d * x.entry * x.qty; b += d * x.qty - x.qty * mmrFor(s, x.qty); }
+      for (const x of crossList(s)) { const d = sgn(x.side); a += d * x.entry * x.qty; b += d * x.qty; }
       if (Math.abs(b) < EPS) return null;
       px = (a - s.cash) / b;
     }
@@ -201,6 +202,8 @@
       maxQty: p.maxQty, openAvg: p.openCost / Math.max(p.openQty, EPS), closeAvg: p.closeQty > 0 ? p.closeCost / p.closeQty : null,
       realized: p.realized, fees: p.fees, funding: p.funding, net, how: how || '정리', adds: p.adds, reduces: p.reduces,
       minPnl: p.minPnl, maxPnl: p.maxPnl,
+      // 매매 복기용 추가 기록(12-15)
+      lots: (p.lots || []).slice(0, 50), sl: p.sl, tp: p.tp, slEver: !!(p.slEver || p.sl != null), eq0: p.eq0, liq0: p.liq0,
     });
     if (s.posHist.length > 300) s.posHist.length = 300;
     s.pos[p.side] = null;
@@ -254,7 +257,9 @@
     s.fills.unshift({ t, side, ps: dir, qty, px, fee, pnl: 0, maker: !!f.maker, act: p.adds === 1 ? '진입' : p.adds + '차 추매', oid: f.oid || '' });
     bill(s, t, '수수료', -fee);
     if (f.tp != null) p.tp = f.tp;
-    if (f.sl != null) p.sl = f.sl;
+    if (f.sl != null) { p.sl = f.sl; p.slEver = true; }
+    // 12-15 매매 복기용: 처음 들어갈 때 계좌 돈·청산가 기록
+    if (p.adds === 1 && p.eq0 == null) { p.eq0 = equity(s, px); p.liq0 = liqPrice(s, p); }
     return fee;
   }
 
@@ -441,13 +446,24 @@
     // 격리: 포지션마다
     for (const p of list(s)) {
       if (p.mode !== 'isolated') continue;
-      const mr = marginRatio(s, mark, p);
-      if (mr != null && mr <= 1) res = liquidateIsolated(s, p, mark, t);
+      if (p.margin + upnl(p, mark) <= 0) res = liquidateIsolated(s, p, mark, t);
     }
     // 교차: 교차 포지션 전체
-    const cr = crossRatio(s, mark);
-    if (cr != null && cr <= 1) res = liquidateCross(s, mark, t);
+    const cl0 = crossList(s);
+    if (cl0.length && s.cash + cl0.reduce((a, x) => a + upnl(x, mark), 0) <= 0) res = liquidateCross(s, mark, t);
     return res;
+  }
+
+  // 주문 전 미리 보기: 이 주문이 체결되면 청산가가 얼마가 되는지(복사본에서 계산, 실제 계좌는 안 바뀜)
+  function previewLiq(s, side, qty, px) {
+    if (!(qty > 0 && px > 0)) return null;
+    try {
+      const c = structuredClone(s);
+      const dir = dirOf(side);
+      applyFill(c, { side, posSide: c.posMode === 'hedge' ? dir : undefined, qty, px, maker: false, t: Date.now() });
+      const p = c.posMode === 'hedge' ? c.pos[dir] : netPos(c);
+      return p ? liqPrice(c, p) : null;
+    } catch (e) { return null; }
   }
 
   // 교차 강제 청산: 교차 포지션을 모두 마크 가격에 정리하고, 남은 지갑 잔고도 잃는다(거래소 보험기금으로)
@@ -465,6 +481,8 @@
     const h = s.posHist[0];
     if (h) { h.net -= gone; h.liqFee = gone; }
     if (gone) bill(s, t, '강제 청산 손실', -gone);
+    // 가격이 한 번에 크게 튀어 0원 아래로 갔으면 거래소 보험기금이 메워 준다(코인 거래소는 잔고가 마이너스가 되지 않음)
+    if (s.cash < 0) { const cover = -s.cash; s.cash = 0; if (h) h.net += cover; bill(s, t, '보험기금 보전', cover); }
     return { liq: true, qty: q, px: mark, before };
   }
 
@@ -542,7 +560,7 @@
 
   const api = {
     QSTEP, DEF_TIERS, create, migrate, list, netPos, targetOf, tierFor, mmrFor, upnl, upnlAll, im, mm, frozen, equity, available, marginRatio,
-    liqPrice, breakEven, roundBreakEven, roundPnl, maxQty, walkBook, applyFill, place, cancel, cancelAll,
+    liqPrice, previewLiq, breakEven, roundBreakEven, roundPnl, maxQty, walkBook, applyFill, place, cancel, cancelAll,
     onTrade, onMark, applyFunding, addMargin, deposit, invested, setPosMode, setLeverage, floorQ,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

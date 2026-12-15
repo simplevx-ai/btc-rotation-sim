@@ -77,12 +77,39 @@
 
   // 체결이 새로 생기면 알림
   let seenFills = S.fills.length ? S.fills[0].t + ':' + S.fills.length : '';
+  // 유지 증거금 아래 경고(한 번만) — 강제 정리는 0원에서만
+  let mcWarned = false;
+  function mcWarn(mk) {
+    const mr = Engine.marginRatio(S, mk);
+    if (mr != null && mr < 1) {
+      if (!mcWarned) { mcWarned = true; toast('유지증거금률 100% 아래예요', '실제 거래소라면 지금 강제 청산돼요. 이 앱은 증거금이 0원이 될 때만 청산해요.', 'warn'); }
+    } else mcWarned = false;
+  }
+  // 체결 알림에 붙일 지금 청산가
+  function liqTxt(f) {
+    const p = f.act === '강제 청산' ? null : S.pos[f.ps];
+    const lp = p && Engine.liqPrice(S, p);
+    return p ? ' · 청산가 ' + (lp ? fp(lp) : '없음') : '';
+  }
+  // 주문 전 청산가 미리 보기(체결되면 이 가격에서 0원)
+  function liqPrev(side, q, px) {
+    const v = Engine.previewLiq(S, side, q, px);
+    return v ? fp(v) + ' (' + (v > px ? '+' : '') + ((v / px - 1) * 100).toFixed(1) + '%)' : '없음';
+  }
+  // 수량 막대 위 % 말풍선
+  function pctUI(p) {
+    const o = $('pctOut');
+    if (!o) return;
+    o.textContent = p + '%';
+    o.style.left = 'calc(' + p + '% + ' + (8 - p * 0.16) + 'px)';
+    o.classList.toggle('off', !(p > 0));
+  }
   function announceFills(before) {
     const added = S.fills.length - before;
     if (added <= 0) return;
     for (const f of S.fills.slice(0, Math.min(added, 3)).reverse()) {
       const L = f.side === 'buy';
-      toast((f.act || '체결') + ' · ' + (L ? '매수' : '매도'), fq(f.qty) + ' BTC @ ' + fp(f.px) + (f.pnl ? ' · 손익 ' + fs(f.pnl) : '') + (f.maker ? ' · 메이커' : ' · 테이커'), f.act === '강제 청산' ? 'bad' : 'ok');
+      toast((f.act || '체결') + ' · ' + (L ? '매수' : '매도'), fq(f.qty) + ' BTC @ ' + fp(f.px) + (f.pnl ? ' · 손익 ' + fs(f.pnl) : '') + (f.maker ? ' · 메이커' : ' · 테이커') + liqTxt(f), f.act === '강제 청산' ? 'bad' : 'ok');
       beep(L);
     }
     seenFills = S.fills[0].t + ':' + S.fills.length;
@@ -187,9 +214,10 @@
     const r = Engine.onMark(S, d.mark, mkt());
     if (S.fills.length !== before) {
       announceFills(before);
-      if (r && r.liq) toast('강제 청산되었습니다', '유지증거금률이 100% 아래로 내려갔어요. 포지션 기록에서 확인하세요.', 'bad');
+      if (r && r.liq) toast('강제 청산되었습니다', '증거금이 0원이 되었어요. 포지션 기록에서 확인하세요.', 'bad');
       afterChange();
     }
+    mcWarn(d.mark);
     dirtyAcct = true;
   });
   function setLast(px) {
@@ -333,7 +361,7 @@
   function syncBbo() { $('bbo').classList.toggle('on', bbo); $('inPx').disabled = bbo; if (bbo) $('inPx').value = ''; $('inPx').placeholder = bbo ? '최우선 호가' : ''; }
   $('bbo').onclick = () => { bbo = !bbo; syncBbo(); updateOrderInfo(); };
   $('inPx').addEventListener('input', updateOrderInfo);
-  $('inQty').addEventListener('input', () => { $('pct').value = 0; updateOrderInfo(); });
+  $('inQty').addEventListener('input', () => { $('pct').value = 0; pctUI(0); updateOrderInfo(); });
   $('chkTpsl').onchange = () => { $('tpslBox').classList.toggle('hide', !$('chkTpsl').checked); };
   const UNITS = ['BTC', 'USDT', '계약'];
   $('unitBtn').onclick = () => {
@@ -363,7 +391,7 @@
     return (q * (refPx('buy') || M.last)).toFixed(2);
   }
   function setPct(p) {
-    $('pct').value = p;
+    $('pct').value = p; pctUI(p);
     let q;
     if (P.oc === 'close') { const ps = PS(); q = ps.length ? Math.max(...ps.map((x) => x.qty)) * p / 100 : 0; }
     else {
@@ -393,7 +421,8 @@
     $('maxBuy').textContent = '최대 ' + fq(Engine.maxQty(S, 'buy', pb, mk));
     $('maxSell').textContent = '최대 ' + fq(Engine.maxQty(S, 'sell', ps, mk));
     const q = qtyBTC('buy');
-    if (q > 0) $('qHint').textContent = '≈ ' + fq(q) + ' BTC · 명목 ' + fu(q * pb) + ' USDT · 증거금 ' + fu(q * pb / S.lev) + ' USDT';
+    if (q > 0) $('qHint').innerHTML = '≈ ' + fq(q) + ' BTC · 명목 ' + fu(q * pb) + ' USDT · 증거금 ' + fu(q * pb / S.lev) + ' USDT' +
+      '<br><span class="lqh">청산가(0원) 롱 ' + liqPrev('buy', q, pb) + ' · 숏 ' + liqPrev('sell', q, ps) + '</span>';
     else $('qHint').textContent = '';
   }
 
@@ -423,7 +452,7 @@
         toast('주문 접수', (P.kind === 'limit' ? '지정가 ' + fp(o.px) : '조건 ' + fp(o.trigPx)) + ' · ' + (side === 'buy' ? '매수 ' : '매도 ') + fq(qty) + ' BTC' + wait, '');
       }
       announceFills(before);
-      $('inQty').value = ''; $('pct').value = 0;
+      $('inQty').value = ''; $('pct').value = 0; pctUI(0);
       afterChange(); updateOrderInfo();
     };
     if (P.confirm) {
@@ -431,6 +460,7 @@
         '<div class="row"><span>방향</span><b class="' + (side === 'buy' ? 'up' : 'down') + '">' + ordName({ side, reduceOnly: close }) + '</b></div>' +
         (o.px ? '<div class="row"><span>가격</span><b>' + fp(o.px) + '</b></div>' : '') + (o.trigPx ? '<div class="row"><span>조건 가격</span><b>' + fp(o.trigPx) + '</b></div>' : '') +
         '<div class="row"><span>수량</span><b>' + fq(qty) + ' BTC</b></div><div class="row"><span>레버리지</span><b>' + S.lev + 'x ' + (S.mode === 'cross' ? '교차' : '격리') + '</b></div>' +
+        (close ? '' : '<div class="row"><span>예상 청산가(0원)</span><b style="color:var(--warn)">' + liqPrev(side, qty, o.px || o.trigPx || refPx(side) || M.last) + '</b></div>') +
         '<button class="go" id="mGo">주문하기</button>');
       $('mGo').onclick = () => { closeModal(); go(); };
     } else go();
@@ -670,7 +700,7 @@
       const tp = parse($('tpI').value), sl = parse($('slI').value), L = p.side === 'long', ref = M.last || p.entry;
       if (tp > 0 && (L ? tp <= ref : tp >= ref)) { toast('익절 가격 확인', '지금 가격보다 ' + (L ? '높아야' : '낮아야') + ' 해요', 'warn'); return; }
       if (sl > 0 && (L ? sl >= ref : sl <= ref)) { toast('손절 가격 확인', '지금 가격보다 ' + (L ? '낮아야' : '높아야') + ' 해요', 'warn'); return; }
-      p.tp = tp > 0 ? tp : null; p.sl = sl > 0 ? sl : null;
+      p.tp = tp > 0 ? tp : null; p.sl = sl > 0 ? sl : null; if (p.sl) p.slEver = true;
       closeModal(); afterChange();
     };
   }
@@ -858,7 +888,7 @@
     const r = Engine.onMark(S, q.mark, mk);
     if (S.fills.length !== before) {
       announceFills(before);
-      if (r && r.liq) { toast('강제 청산되었습니다', '유지증거금률이 100% 아래로 내려갔어요.', 'bad'); Replay.play(false); }
+      if (r && r.liq) { toast('강제 청산되었습니다', '증거금이 0원이 되었어요.', 'bad'); Replay.play(false); }
       afterChange();
     }
     dirtyAcct = true; dirtyHead = true;
@@ -1011,6 +1041,7 @@
   startFeed();
   catchUp(); // 꺼져 있던 동안 따라잡기
   if (window.updButton) $('upd').innerHTML = 'v' + APP_VERSION + ' ' + window.updButton(APP_VERSION);
+  $('upd').insertAdjacentHTML('beforeend', '<a href="../trade-review/" class="btn block" style="margin-top:8px;display:block;text-align:center;text-decoration:none">📊 매매 복기 열기(내 기록 분석)</a>');
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('resize', () => { dirtyBook = true; });
   // 화면을 다시 열면 놓친 사이 가격을 따라잡도록 시세를 새로 연결

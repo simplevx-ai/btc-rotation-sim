@@ -55,20 +55,22 @@ const Chart = (() => {
     m.innerHTML = '<button type="button">↺ 차트 처음대로</button>';
     document.body.appendChild(m);
     const hide = () => m.classList.add('hide');
-    const show = (x, y) => {
-      m.classList.remove('hide');
+    let shownAt = 0;
+    const show = (x, y, touch) => {
+      m.classList.remove('hide'); shownAt = Date.now();
       const w = m.offsetWidth, h = m.offsetHeight;
-      m.style.left = Math.max(6, Math.min(x, window.innerWidth - w - 6)) + 'px';
-      m.style.top = Math.max(6, Math.min(y, window.innerHeight - h - 6)) + 'px';
+      const top = touch ? y - h - 16 : y; // 폰: 손가락에 가리지 않게 위쪽
+      m.style.left = Math.max(6, Math.min(x - (touch ? w / 2 : 0), window.innerWidth - w - 6)) + 'px';
+      m.style.top = Math.max(6, Math.min(top < 6 ? y + 16 : top, window.innerHeight - h - 6)) + 'px';
     };
-    m.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); reset(); hide(); });
+    m.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() - shownAt < 400) return; reset(); hide(); });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); show(e.clientX, e.clientY); });
     let lp = null, sx = 0, sy = 0;
     const stop = () => { clearTimeout(lp); lp = null; };
     el.addEventListener('touchstart', (e) => {
       if (e.touches.length !== 1) { stop(); return; }
       sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-      stop(); lp = setTimeout(() => { lp = null; show(sx, sy); }, 650);
+      stop(); lp = setTimeout(() => { lp = null; show(sx, sy, true); }, 650);
     }, { passive: true });
     el.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) stop(); }, { passive: true });
     el.addEventListener('touchend', stop, { passive: true });
@@ -150,7 +152,7 @@ const Chart = (() => {
     if (!markers) return;
     const ms = fills.slice(0, 200).map((f) => ({
       time: toT(Math.floor(f.t / tfMs) * tfMs), position: f.side === 'buy' ? 'belowBar' : 'aboveBar',
-      // 12-15: 봉 색과 헷갈리지 않게 매수=노랑, 매도=분홍, 강제 청산=주황 네모 + 글자·가격
+      // 12-15: 봉 색과 헷갈리지 않게 매수=노랑, 매도=분홍, 강제청산=주황 네모 + 글자·가격
       color: /강제/.test(f.act || '') ? '#FF8A00' : (f.side === 'buy' ? '#FFD60A' : '#FF4FD8'),
       shape: /강제/.test(f.act || '') ? 'square' : (f.side === 'buy' ? 'arrowUp' : 'arrowDown'), size: 1.6,
       text: (/강제/.test(f.act || '') ? '청산 ' : (f.side === 'buy' ? '매수 ' : '매도 ')) + Number(f.px).toLocaleString('en-US', { maximumFractionDigits: 2 }),

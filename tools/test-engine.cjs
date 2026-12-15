@@ -114,15 +114,15 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   ok(!E.netPos(s), '조건부(위로 닿으면) 숏 정리');
 }
 
-// 8) 강제 청산(교차: 계좌 0, 격리: 증거금만 잃음)
+// 8) 강제청산(교차: 계좌 0, 격리: 증거금만 잃음)
 {
   const s = E.create(1000, 'net'); s.lev = 20; s.feeT = 0;
   E.place(s, { kind: 'market', side: 'buy', qty: 0.3, }, book(50000));
   const L = E.liqPrice(s);
   const r = E.onMark(s, L - 1, book(L - 1));
-  ok(r && r.liq && !E.netPos(s), '교차 강제 청산');
+  ok(r && r.liq && !E.netPos(s), '교차 강제청산');
   ok(near(s.cash, 0), '교차 청산 후 0');
-  ok(s.posHist[0].how === '강제 청산', '기록');
+  ok(s.posHist[0].how === '강제청산', '기록');
 }
 {
   const s = E.create(1000, 'net'); s.lev = 10; s.mode = 'isolated'; s.feeT = 0;
@@ -210,6 +210,12 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   const old = { v: 1, seed: 1000, cash: 990, pos: { side: 'short', qty: 0.1, entry: 50000, lots: [] }, orders: [{ id: 'O1' }] };
   E.migrate(old);
   ok(old.v === 2 && old.posMode === 'net' && old.pos.short && old.pos.short.qty === 0.1 && !old.pos.long, '예전 저장 옮기기');
+}
+
+// 옛 기록 용어 바꾸기
+{
+  const m = E.migrate({ v: 2, fillV: 2, pos: { long: null, short: null }, fills: [{ act: '강제 청산' }], posHist: [{ how: '강제 청산' }], bills: [{ type: '강제 청산 손실' }] });
+  ok(m.fills[0].act === '강제청산' && m.posHist[0].how === '강제청산' && m.bills[0].type === '강제청산 손실', '옛 기록 용어 → 강제청산');
 }
 
 console.log(bad ? `실패 ${bad} / ${n}` : `엔진 시험 ${n}개 모두 통과`);

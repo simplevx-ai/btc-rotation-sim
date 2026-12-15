@@ -10,7 +10,7 @@
 //  - 지정가는 실제 체결 가격이 내 가격을 "뚫거나(기본)" "닿으면" 체결된 것으로 본다(대기 순서는 알 수 없어서).
 //  - 유지 증거금률은 OKX 공개 단계표(BTC-USDT)를 쓰고, 못 받으면 아래 기본값을 쓴다.
 //  - 교차 포지션들은 지갑 잔고를 함께 담보로 쓰고, 격리 포지션은 각자 넣은 증거금만 담보다.
-//  - 강제 청산은 담보가 0원이 될 때만(사장님 기준 12-15). 유지증거금률 100% 아래는 경고만.
+//  - 강제청산은 담보가 0원이 될 때만(사장님 기준 12-15). 유지증거금률 100% 아래는 경고만.
 //  - 순환매용으로 진입·추매를 '차수(lot)'로 기록하고, 줄일 때는 마지막 차수부터 줄인다(LIFO).
 (function (root) {
   'use strict';
@@ -44,6 +44,12 @@
   function migrate(s) {
     // fillV 2: 지정가 체결 기준 기본값을 "닿으면 체결"로 바꿈(v0.4.3). 전에 기본값 그대로 쓰던 계좌도 한 번 바꿔 줌.
     if (s && s.fillV !== 2) { s.fillRule = 'touch'; s.fillV = 2; }
+    // 용어 바꿈(v0.4.6): 옛 기록의 '강제 청산' → '강제청산' (나스닥 앱·매매 복기와 같은 말)
+    if (s) {
+      for (const f of s.fills || []) if (f.act === '강제 청산') f.act = '강제청산';
+      for (const h of s.posHist || []) for (const k of ['how', 'why']) if (h[k] === '강제 청산') h[k] = '강제청산';
+      for (const b of s.bills || []) if (b.type === '강제 청산 손실') b.type = '강제청산 손실';
+    }
     if (!s || s.v === 2) return s;
     const old = s.pos;
     s.pos = { long: null, short: null };
@@ -107,7 +113,7 @@
     const a = s.cash + Math.min(0, u) - cl.reduce((x, p) => x + posIm(p, mark), 0) - frozen(s);
     return Math.max(0, a);
   }
-  // 증거금률(OKX식): 담보 ÷ 유지 증거금 — 100% 아래면 경고만(강제 청산은 0원에서)
+  // 증거금률(OKX식): 담보 ÷ 유지 증거금 — 100% 아래면 경고만(강제청산은 0원에서)
   //  p를 주면 그 포지션 기준(격리면 그 포지션만, 교차면 교차 전체), 안 주면 계좌 전체에서 가장 위험한 값
   function marginRatio(s, mark, p) {
     if (p) {
@@ -128,7 +134,7 @@
     return m > 0 ? eq / m : null;
   }
 
-  // 예상 청산가: 담보 + 손익 = 0원이 되는 가격(증거금을 넣으면 멀어짐).
+  // 예상 강제청산가: 담보 + 손익 = 0원이 되는 가격(증거금을 넣으면 멀어짐).
   //  격리: 그 포지션만. 교차: 교차 포지션 전부(롱·숏 함께)를 한 식으로 — 가격 P에 대해 직선이라 바로 풀린다.
   function liqPrice(s, p) {
     p = p || netPos(s);
@@ -228,10 +234,10 @@
       const l = p.lots[p.lots.length - 1];
       if (l.qty <= left + EPS) { left -= l.qty; p.lots.pop(); } else { l.qty = r4(l.qty - left); left = 0; }
     }
-    s.fills.unshift({ t, side, ps: p.side, qty: cq, px, fee, pnl, maker: !!f.maker, act: f.liq ? '강제 청산' : (p.qty < EPS ? '전량 정리' : '부분 정리'), oid: f.oid || '' });
+    s.fills.unshift({ t, side, ps: p.side, qty: cq, px, fee, pnl, maker: !!f.maker, act: f.liq ? '강제청산' : (p.qty < EPS ? '전량 정리' : '부분 정리'), oid: f.oid || '' });
     if (pnl) bill(s, t, '실현 손익', pnl);
     bill(s, t, '수수료', -fee);
-    if (p.qty < EPS) closePos(s, p, t, f.liq ? '강제 청산' : f.how);
+    if (p.qty < EPS) closePos(s, p, t, f.liq ? '강제청산' : f.how);
     return { cq, pnl, fee };
   }
 
@@ -260,7 +266,7 @@
     bill(s, t, '수수료', -fee);
     if (f.tp != null) p.tp = f.tp;
     if (f.sl != null) { p.sl = f.sl; p.slEver = true; }
-    // 12-15 매매 복기용: 처음 들어갈 때 계좌 돈·청산가 기록
+    // 12-15 매매 복기용: 처음 들어갈 때 계좌 돈·강제청산가 기록
     if (p.adds === 1 && p.eq0 == null) { p.eq0 = equity(s, px); p.liq0 = liqPrice(s, p); }
     return fee;
   }
@@ -459,7 +465,7 @@
     execMarket(s, ord, mkt, t);
   }
 
-  // 마크 가격이 바뀔 때: 마크 기준 조건부, 강제 청산, 최저·최고 손익 기록
+  // 마크 가격이 바뀔 때: 마크 기준 조건부, 강제청산, 최저·최고 손익 기록
   function onMark(s, mark, mkt) {
     const t = mkt.t || Date.now();
     for (const o of s.orders.slice()) {
@@ -478,7 +484,7 @@
     return res;
   }
 
-  // 주문 전 미리 보기: 이 주문이 체결되면 청산가가 얼마가 되는지(복사본에서 계산, 실제 계좌는 안 바뀜)
+  // 주문 전 미리 보기: 이 주문이 체결되면 강제청산가가 얼마가 되는지(복사본에서 계산, 실제 계좌는 안 바뀜)
   function previewLiq(s, side, qty, px) {
     if (!(qty > 0 && px > 0)) return null;
     try {
@@ -490,7 +496,7 @@
     } catch (e) { return null; }
   }
 
-  // 교차 강제 청산: 교차 포지션을 모두 마크 가격에 정리하고, 남은 지갑 잔고도 잃는다(거래소 보험기금으로)
+  // 교차 강제청산: 교차 포지션을 모두 마크 가격에 정리하고, 남은 지갑 잔고도 잃는다(거래소 보험기금으로)
   function liquidateCross(s, mark, t) {
     const cl = crossList(s);
     cancelAll(s, t, (o) => s.posMode === 'net' || cl.some((p) => p.side === ordTarget(s, o).target) || !o.reduceOnly);
@@ -498,26 +504,26 @@
     let q = 0;
     for (const p of cl) {
       q += p.qty;
-      applyFill(s, { side: p.side === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? p.side : undefined, qty: p.qty, px: mark, maker: false, t, liq: true, reduceOnly: true, how: '강제 청산' });
+      applyFill(s, { side: p.side === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? p.side : undefined, qty: p.qty, px: mark, maker: false, t, liq: true, reduceOnly: true, how: '강제청산' });
     }
     const gone = Math.max(0, s.cash);
     s.cash -= gone;
     const h = s.posHist[0];
     if (h) { h.net -= gone; h.liqFee = gone; }
-    if (gone) bill(s, t, '강제 청산 손실', -gone);
+    if (gone) bill(s, t, '강제청산 손실', -gone);
     // 가격이 한 번에 크게 튀어 0원 아래로 갔으면 거래소 보험기금이 메워 준다(코인 거래소는 잔고가 마이너스가 되지 않음)
     if (s.cash < 0) { const cover = -s.cash; s.cash = 0; if (h) h.net += cover; bill(s, t, '보험기금 보전', cover); }
     return { liq: true, qty: q, px: mark, before };
   }
 
-  // 격리 강제 청산: 그 포지션 증거금만 전부 잃음(더 잃지도 돌려받지도 않음)
+  // 격리 강제청산: 그 포지션 증거금만 전부 잃음(더 잃지도 돌려받지도 않음)
   function liquidateIsolated(s, p, mark, t) {
     cancelAll(s, t, (o) => s.posMode === 'net' || ordTarget(s, o).target === p.side);
     const q = p.qty;
     const cashBefore = s.cash;
-    applyFill(s, { side: p.side === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? p.side : undefined, qty: q, px: mark, maker: false, t, liq: true, reduceOnly: true, how: '강제 청산' });
+    applyFill(s, { side: p.side === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? p.side : undefined, qty: q, px: mark, maker: false, t, liq: true, reduceOnly: true, how: '강제청산' });
     const diff = s.cash - cashBefore; // 돌려받은 증거금 + 손익 - 수수료
-    if (Math.abs(diff) > EPS) { s.cash = cashBefore; const h = s.posHist[0]; if (h) { h.net -= diff; h.liqFee = diff; } bill(s, t, '강제 청산 손실', -diff); }
+    if (Math.abs(diff) > EPS) { s.cash = cashBefore; const h = s.posHist[0]; if (h) { h.net -= diff; h.liqFee = diff; } bill(s, t, '강제청산 손실', -diff); }
     return { liq: true, qty: q, px: mark };
   }
 

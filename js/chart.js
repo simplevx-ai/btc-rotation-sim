@@ -144,7 +144,7 @@ const Chart = (() => {
   function setLines(list) {
     for (const l of lines) candle.removePriceLine(l);
     lines = list.filter((x) => x.price > 0).map((x) => candle.createPriceLine({
-      price: x.price, color: x.color, lineWidth: 1, lineStyle: x.style == null ? LW.LineStyle.Dashed : x.style, axisLabelVisible: true, title: x.title || '',
+      price: x.price, color: x.color, lineWidth: 1, lineStyle: x.style == null ? LW.LineStyle.Dashed : x.style, axisLabelVisible: x.axis !== false, title: x.title || '',
     }));
   }
 

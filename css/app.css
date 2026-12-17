@@ -41,7 +41,7 @@ a { color: #7fb0ff; }
 .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .src { font-size: 11px; color: var(--tx2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tx3); }
-.dot.live { background: var(--up); box-shadow: 0 0 6px var(--up); } .dot.reconnecting, .dot.connecting { background: var(--warn); }
+.dot.live { background: var(--up); } .dot.reconnecting, .dot.connecting { background: var(--warn); }
 .icon { width: 30px; height: 30px; border-radius: 6px; font-size: 16px; color: var(--tx2); }
 .icon:hover { background: var(--p2); color: var(--tx); }
 
@@ -97,9 +97,9 @@ a { color: #7fb0ff; }
 #tradesView #trades { flex: 1; min-height: 0; overflow-y: auto; }
 .mid { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .mid b { font: 600 16px var(--mono); } .mid span { color: var(--tx2); font: 11px var(--mono); }
-.ratio { position: relative; display: flex; justify-content: space-between; margin: 8px 10px; height: 18px; font-size: 11px; border-radius: 3px; overflow: hidden; background: var(--downbg); }
+.ratio { position: relative; display: flex; justify-content: space-between; align-items: center; margin: 8px 10px; height: 24px; font-size: 11px; border-radius: 4px; overflow: hidden; background: var(--downbg); }
 .ratio i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--upbg); width: 50%; transition: width .4s; }
-.ratio span { position: relative; z-index: 1; padding: 0 6px; line-height: 18px; }
+.ratio span { position: relative; z-index: 1; padding: 0 10px; line-height: 24px; font-weight: 600; }
 .ratio .b { color: var(--up); } .ratio .s { color: var(--down); }
 #trades .lv3 { cursor: default; } #trades { overflow: hidden; }
 
@@ -247,7 +247,7 @@ table.t { width: 100%; border-collapse: collapse; white-space: nowrap; }
 .rpbtn { border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; color: var(--tx); font-size: 12px; white-space: nowrap; }
 .rpbtn:hover { border-color: #555; }
 body.replaying .rpbtn { border-color: var(--warn); color: var(--warn); }
-.dot.replay { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.dot.replay { background: var(--warn); }
 .rbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; background: #1a1408; border-bottom: 1px solid #3a2c0e; font-size: 12px; }
 .rbar .rtag { color: var(--warn); }
 .rbar .rp { background: var(--p2); border-radius: 5px; padding: 4px 10px; font-weight: 600; }

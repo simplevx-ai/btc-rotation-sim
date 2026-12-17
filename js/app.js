@@ -27,7 +27,9 @@
   let dirty = false;
   const save = () => { dirty = true; };
   // 껐다 켜도 그대로: 1.5초마다, 화면을 내리거나 닫을 때 바로 저장
+  let noSave = false; // 백업 파일을 불러와 새로 고침하는 동안은 저장하지 않음
   function saveNow() {
+    if (noSave) return;
     if (mode === 'replay' && Replay.on) RS = Object.assign({}, RS, { t: Replay.t });
     try { localStorage.setItem(KEY, JSON.stringify({ S: SL, P, R: SR, RS })); } catch (e) { toast('저장 안 됨', '브라우저 저장 공간이 모자라요', 'bad'); }
   }
@@ -175,6 +177,7 @@
       const lq = Engine.liqPrice(S, p);
       if (lq && !lqDone.has(Math.round(lq * 10))) { lqDone.add(Math.round(lq * 10)); ls.push({ price: lq, color: '#f0a33a', title: (p.mode === 'cross' ? '' : nm) + '강제청산가' }); }
       const rb = Engine.roundBreakEven(S, p); if (rb && p.adds + p.reduces > 1) ls.push({ price: rb, color: '#9aa4b2', title: nm + '본전(판)' });
+      if (p.lots.length > 1) for (const l of p.lots) ls.push({ price: l.px, color: '#7d8596', title: sideName(p.side) + ' ' + l.n + '차', style: 1, axis: false });
       if (p.tp) ls.push({ price: p.tp, color: c.up, title: nm + 'TP' });
       if (p.sl) ls.push({ price: p.sl, color: c.down, title: nm + 'SL' });
     }
@@ -194,6 +197,7 @@
     if (mode !== 'live') return; M.asks = d.asks; M.bids = d.bids; dirtyBook = true;
     // 호가가 걸어 둔 지정가에 닿으면 체결(체결이 드물어도 지정가 매도·매수가 걸려 있지 않게)
     if (catching || !S.orders.length) return;
+    Rot.pre(S, nowT());
     const before = S.fills.length;
     if (Engine.crossBook(S, mkt()).length) { announceFills(before); afterChange(); updateOrderInfo(); }
   });
@@ -206,6 +210,7 @@
     if (hasChart) Chart.tick(d.px, d.qty, d.ts);
     if (catching) return; // 꺼져 있던 동안을 맞추는 중에는 엔진에 넣지 않음(끝나면 이어서)
     if (S.orders.length || PS().some((p) => p.tp || p.sl)) {
+      Rot.pre(S, nowT());
       const before = S.fills.length;
       const done = Engine.onTrade(S, d.px, mkt());
       if (done.length) { announceFills(before); afterChange(); }
@@ -223,6 +228,7 @@
       if (r && r.liq) toast('강제청산(반대매매)되었습니다', '증거금이 0원이 되었어요. 포지션 기록에서 확인하세요.', 'bad');
       afterChange();
     }
+    rotPost(d.mark);
     mcWarn(d.mark);
     dirtyAcct = true;
   });
@@ -236,7 +242,24 @@
     }
   }
 
-  function afterChange() { save(); drawLines(); if (hasChart) Chart.setFills(S.fills); dirtyAcct = true; dirtyTable = true; posKey = ''; }
+  // 순환매 판 손절(⚙ 순환매 규칙): 자동이면 시장가 전량 정리, 꺼져 있으면 판마다 한 번만 경고
+  const stopWarned = new Set();
+  function rotPost(mark) {
+    if (!PS().length) return;
+    const R = Rot.cfg(P);
+    if (!(R.stopPct > 0)) return;
+    const before = S.fills.length;
+    for (const x of Rot.post(S, R, mark, mkt())) {
+      if (x.done) toast('판 손절(자동)', sideName(x.side) + ' 이번 판 손실이 넣은 돈의 ' + R.stopPct + '%에 닿아 시장가로 전량 정리했어요', 'bad');
+      else if (!x.done && x.msg) toast('판 손절 못 함', x.msg, 'bad');
+      else {
+        const k = S.pos[x.side] && S.pos[x.side].id;
+        if (k && !stopWarned.has(k)) { stopWarned.add(k); toast('판 손절 기준에 닿았어요', sideName(x.side) + ' 이번 판 ' + fs(x.rp) + ' USDT · 규칙대로라면 지금 정리(자동 정리는 꺼져 있어요)', 'warn'); }
+      }
+    }
+    if (S.fills.length !== before) { announceFills(before); afterChange(); }
+  }
+  function afterChange() { Rot.pre(S, nowT()); save(); drawLines(); if (hasChart) Chart.setFills(S.fills); dirtyAcct = true; dirtyTable = true; posKey = ''; }
 
   // ---------- 그리기(한 화면에 몰아서) ----------
   let dirtyHead = true, dirtyBook = true, dirtyTrades = true, dirtyAcct = true, dirtyTable = true;
@@ -565,7 +588,7 @@
   document.querySelectorAll('[data-bt2]').forEach((b) => b.onclick = () => {
     btab = b.dataset.bt2;
     document.querySelectorAll('[data-bt2]').forEach((x) => x.classList.toggle('on', x === b));
-    posKey = ''; dirtyTable = true; drawTable();
+    posKey = ''; dirtyTable = true; RotUI.invalidate(); drawTable();
   });
   const sideTxt = (s) => s === 'long' || s === 'buy' ? '<span class="up">' + (s === 'long' ? '롱' : '매수') + '</span>' : '<span class="down">' + (s === 'short' ? '숏' : '매도') + '</span>';
   // 주문 이름: 양방향이면 '롱 열기/롱 정리/숏 열기/숏 정리', 단방향이면 '매수/매도'
@@ -583,6 +606,7 @@
     $('cOpen').textContent = S.orders.length;
     const v = $('bview');
     if (btab === 'pos') return drawPos(v);
+    if (btab === 'rot') return RotUI.draw(v);
     if (!dirtyTable) return;
     dirtyTable = false;
     if (btab === 'open') {
@@ -637,7 +661,7 @@
             td('증거금', '<span data-f="im"></span>' + (p.mode === 'isolated' ? ' <span class="act"><button data-mg="1">±</button></span>' : ''), 'n') +
             '<td class="full" data-l="빠른 정리"><span class="act"><input class="qi" data-qpx="' + d + '" placeholder="가격" inputmode="decimal"><input class="qi" data-qq="' + d + '" placeholder="수량(BTC)" inputmode="decimal"><button data-qc="limit">지정가</button><button data-qc="market">시장가</button><button data-qc="all">전량</button></span></td>' +
             td('TP / SL', '<span class="act"><button data-tpsl="1">' + (p.tp || p.sl ? (p.tp ? fp(p.tp) : '-') + ' / ' + (p.sl ? fp(p.sl) : '-') : '+ 추가') + '</button></span>') +
-            '<td class="full"><span class="act"><button data-rev="1" title="' + (S.posMode === 'hedge' ? '이 포지션을 정리하고 같은 수량으로 반대 포지션을 엽니다' : '반대로 두 배 주문') + '">반전</button><button data-lots="1">차수 ' + p.lots.length + (lotsOpen.has(d) ? ' ▴' : ' ▾') + '</button><button data-last="1" title="마지막에 넣은 차수만큼 시장가로 정리">마지막 차수 정리</button></span></td></tr>' +
+            '<td class="full"><span class="act"><button data-rev="1" title="' + (S.posMode === 'hedge' ? '이 포지션을 정리하고 같은 수량으로 반대 포지션을 엽니다' : '반대로 두 배 주문') + '">반전</button><button data-lots="1">차수 ' + p.lots.length + (lotsOpen.has(d) ? ' ▴' : ' ▾') + '</button><button data-last="1" title="마지막에 넣은 차수만큼 시장가로 정리">마지막 차수 정리</button><button data-half="1" title="절반을 시장가로 정리(부분 손절) — 교차면 강제청산가도 멀어집니다">절반 정리</button></span></td></tr>' +
             (lotsOpen.has(d) ? p.lots.slice().reverse().map((l) => '<tr class="lots" data-ps="' + d + '"><td colspan="13" class="full">' + sideName(d) + ' ' + l.n + '차 · ' + fq(l.qty) + ' BTC @ ' + fp(l.px) + ' · ' + dtm(l.t) + ' · 지금 정리하면 차수 손익 <span data-lot="' + l.px + '|' + l.qty + '"></span></td></tr>').join('') +
               '<tr class="lots" data-ps="' + d + '"><td colspan="13" class="full">' + sideName(d) + ' 이번 판: 추매 ' + (p.adds - 1) + '번 · 정리 ' + p.reduces + '번 · 실현 ' + fs(p.realized) + ' · 수수료 ' + fu(p.fees) + ' · 펀딩 ' + fs(-p.funding, 4) + ' · 판 손익 <span data-f="round"></span></td></tr>' : '');
         }).join('') + '</tbody></table>';
@@ -687,6 +711,10 @@
     } else if (b.dataset.last) {
       const l = p.lots[p.lots.length - 1];
       r = Engine.place(S, closeOrd(p, { kind: 'market', qty: l.qty, tag: l.n + '차 정리' }), mkt());
+    } else if (b.dataset.half) {
+      const q = Engine.floorQ(p.qty / 2);
+      if (!(q >= Engine.QSTEP)) { toast('수량이 너무 작아요', '절반이 0.0001 BTC보다 작습니다', 'warn'); return; }
+      r = Engine.place(S, closeOrd(p, { kind: 'market', qty: q, tag: '부분 손절(절반)' }), mkt());
     } else if (b.dataset.lots) { if (lotsOpen.has(p.side)) lotsOpen.delete(p.side); else lotsOpen.add(p.side); posKey = ''; drawTable(); return; }
     else if (b.dataset.tpsl) { tpslModal(p.side); return; }
     else if (b.dataset.mg) { marginModal(p.side); return; }
@@ -751,7 +779,7 @@
   };
 
   // ---------- 창 ----------
-  function openModal(title, html) { $('mTitle').textContent = title; $('mBody').innerHTML = html; $('modal').classList.remove('hide'); }
+  function openModal(title, html, wide) { $('mTitle').textContent = title; $('mBody').innerHTML = html; $('modal').querySelector('.mbox').classList.toggle('wide', !!wide); $('modal').classList.remove('hide'); $('mBody').scrollTop = 0; }
   function closeModal() { $('modal').classList.add('hide'); }
   $('mClose').onclick = closeModal;
   $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
@@ -769,7 +797,11 @@
       '<label class="sel">주문 전 확인 창 <select id="sCf"><option value="0">끔</option><option value="1">켬</option></select></label>' +
       '<label class="sel">체결 소리 <select id="sSnd"><option value="1">켬</option><option value="0">끔</option></select></label>' +
       '<p class="note">수수료 기본값은 OKX·바이낸스 일반 등급(메이커 0.02%, 테이커 0.05%). 유지증거금률은 OKX 공개 단계표(1단계 0.4%)를 씁니다. 펀딩비는 앱이 켜져 있을 때 펀딩 시각에 계산합니다. 지정가는 대기 순서를 알 수 없어 위 기준으로 체결로 봅니다.</p>' +
-      '<button class="go" id="sGo">저장</button>');
+      '<button class="go" id="sGo">저장</button>' +
+      '<h5>기록 백업</h5><p class="note">이 기기의 기록(실시간·과거 재생 계좌, 설정)을 파일로 저장하거나, 저장해 둔 파일을 불러옵니다. 옛 \'순환매 연습\' 백업 파일을 고르면 순환매 탭 › 옛 순환매 연습 기록에서 볼 수 있어요. 매매 복기 앱에서도 이 파일을 가져올 수 있어요.</p>' +
+      '<button class="wbtn" id="bkSave">백업 파일 저장</button><label class="wbtn" style="display:block;text-align:center;cursor:pointer">백업 파일 불러오기<input type="file" id="bkLoad" accept="application/json,.json" hidden></label>');
+    $('bkSave').onclick = backupSave;
+    $('bkLoad').onchange = () => backupLoad($('bkLoad').files[0]);
     $('sPM').value = S.posMode; $('sSrc').value = P.src; $('sCol').value = P.color; $('sFill').value = S.fillRule; $('sCf').value = P.confirm ? '1' : '0'; $('sSnd').value = P.sound ? '1' : '0';
     $('sGo').onclick = () => {
       const fm = parse($('sFm').value), ft = parse($('sFt').value);
@@ -786,6 +818,35 @@
       save(); closeModal(); toast('설정 저장', '', 'ok');
     };
   };
+
+  // ---------- 기록 백업(파일) ----------
+  function backupSave() {
+    saveNow();
+    const txt = JSON.stringify({ by: 'btcsim', at: Date.now(), S: SL, P, R: SR, RS });
+    const u = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = u; a.download = '코인선물모의투자_백업_' + kst(Date.now()).slice(0, 10) + '.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('백업 파일 저장', '다운로드 폴더를 확인하세요', 'ok');
+  }
+  async function backupLoad(f) {
+    if (!f) return;
+    let txt = '', j = null;
+    try { txt = await f.text(); j = JSON.parse(txt); } catch (e) { j = null; }
+    if (j && j.btcsim) j = j.btcsim; // 매매 복기 앱에서 내보낸 파일
+    if (j && Rot.parseCrot(j)) { // 옛 '순환매 연습' 백업: 따로 보관(이 앱 계좌와 안 섞음)
+      try { localStorage.setItem('btcsim-crot-import-v1', txt); } catch (e) { toast('저장 공간이 모자라요', '', 'bad'); return; }
+      RotUI.openOld('imp'); toast('옛 순환매 연습 기록 불러옴', '', 'ok'); return;
+    }
+    if (!j || !j.S || !(j.S.v === 1 || j.S.v === 2) || !Array.isArray(j.S.posHist)) { toast('이 앱 백업 파일이 아니에요', '코인선물모의투자_백업_….json 파일을 골라 주세요', 'bad'); return; }
+    const nNow = SL.posHist.length + (SR ? SR.posHist.length : 0), nNew = j.S.posHist.length + (j.R && j.R.posHist ? j.R.posHist.length : 0);
+    openModal('백업 파일로 바꾸기', '<p>이 기기의 지금 기록이 파일 내용으로 <b>바뀝니다</b>(끝난 포지션 ' + nNow + '개 → ' + nNew + '개, 파일 저장 시각 ' + (j.at ? kst(j.at) : '알 수 없음') + ').</p><p class="warnline">지금 기록은 되돌릴 수 없어요. 필요하면 먼저 \'백업 파일 저장\'을 해 두세요.</p>' +
+      '<button class="go" id="bkGo">바꾸고 새로 시작</button><button class="wbtn sub" id="bkNo">그만두기</button>');
+    $('bkNo').onclick = closeModal;
+    $('bkGo').onclick = () => {
+      try { localStorage.setItem(KEY, JSON.stringify({ S: j.S, P: Object.assign({}, P, j.P || {}), R: j.R || null, RS: j.RS || null })); } catch (e) { toast('저장 공간이 모자라요', '', 'bad'); return; }
+      noSave = true; location.reload();
+    };
+  }
 
   // ---------- 가상 호가(재생·따라잡기용): 체결가 둘레에 0.1 간격, 층마다 2 BTC ----------
   function fakeBook(px) {
@@ -814,7 +875,7 @@
     const fills0 = A.fills.length, hist0 = A.posHist.length;
     let fundTot = 0, liq = false, err = null;
     try {
-      const tf = now - from <= 3 * 86400e3 ? '1m' : '15m', ms = Feed.TF_MS[tf];
+      const tf = now - from <= 3 * 86400e3 ? '1m' : '15m', ms = Feed.TF_MS[tf], RR = Rot.cfg(P);
       const fund = await Feed.fundingHist(from, now).catch(() => []);
       let fi = 0;
       const doFunding = (upto, mark) => {
@@ -836,9 +897,11 @@
           for (let i = 0; i < 4; i++) {
             const ts = c.time + Math.round(Replay.OFF[i] / 60e3 * ms);
             const mk = Object.assign(fakeBook(lp[i]), { last: lp[i], mark: mp[i], t: ts });
+            Rot.pre(A, ts);
             if (A.orders.length || Engine.list(A).some((p) => p.tp || p.sl)) Engine.onTrade(A, lp[i], mk);
             const r = Engine.onMark(A, mp[i], mk);
             if (r && r.liq) liq = true;
+            if (RR.autoStop && Engine.list(A).length) Rot.post(A, RR, mp[i], mk);
           }
           A.seenT = c.time + ms;
         }
@@ -891,6 +954,7 @@
     M.fund = { rate: RF.rates.has(RF.next) ? RF.rates.get(RF.next) : 0.0001, next: RF.next };
     const before = S.fills.length;
     const mk = Object.assign(bk, { last: px, mark: q.mark, t: ts });
+    Rot.pre(S, ts);
     if (S.orders.length || PS().some((p) => p.tp || p.sl)) Engine.onTrade(S, px, mk);
     const r = Engine.onMark(S, q.mark, mk);
     if (S.fills.length !== before) {
@@ -898,6 +962,7 @@
       if (r && r.liq) { toast('강제청산(반대매매)되었습니다', '증거금이 0원이 되었어요.', 'bad'); Replay.play(false); }
       afterChange();
     }
+    rotPost(q.mark);
     dirtyAcct = true; dirtyHead = true;
   }
   async function histN(tf, end, pages) {
@@ -1047,6 +1112,19 @@
   setOC(P.oc); setKind(P.kind); drawModeBtns();
   startFeed();
   catchUp(); // 꺼져 있던 동안 따라잡기
+  // 순환매 탭(옛 '순환매 연습' 앱 기능, v0.5.0)
+  function showRotTab() { const b = document.querySelector('[data-bt2="rot"]'); if (b) { b.click(); b.scrollIntoView({ block: 'nearest', inline: 'center' }); } document.querySelector('.bottom').scrollIntoView({ block: 'start' }); }
+  RotUI.init({
+    S: () => S, SR: () => SR, P: () => P, M, mode: () => mode, nowT, mkt, save, toast, openModal, closeModal, afterChange, announceFills, enterReplay,
+    catching: () => catching, modalOpen: () => !$('modal').classList.contains('hide'), showRotTab,
+    getPx: () => (P.kind === 'limit' && !bbo ? parse($('inPx').value) : NaN),
+    setQty: (q) => { if (P.oc === 'close') setOC('open'); $('inQty').value = fromBTC(q); $('pct').value = 0; pctUI(0); updateOrderInfo(); },
+    setPx: (px) => { if (P.kind !== 'limit') setKind('limit'); bbo = false; syncBbo(); $('inPx').value = px.toFixed(1); updateOrderInfo(); },
+  });
+  if (location.hash === '#rot') { // 옛 '순환매 연습' 주소에서 넘어온 경우
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(showRotTab, 300);
+  }
   if (window.updButton) $('upd').innerHTML = 'v' + APP_VERSION + ' ' + window.updButton(APP_VERSION);
   $('upd').insertAdjacentHTML('beforeend', '<a href="../trade-review/" class="btn block" style="margin-top:8px;display:block;text-align:center;text-decoration:none">📊 매매 복기 열기(내 기록 분석)</a>');
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

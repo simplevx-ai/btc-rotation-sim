@@ -13,11 +13,11 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   ok(near(E.netPos(s).entry, (0.5 * 50000.1 + 0.5 * 50000.2) / 1), '평균 체결가 ' + E.netPos(s).entry);
   ok(near(s.cash, 10000 - 1 * E.netPos(s).entry * 0.0005), '수수료 차감(교차)');
   ok(near(E.upnl(E.netPos(s), 51000), 51000 - E.netPos(s).entry), '평가손익');
-  // 교차 청산가: (E q - cash)/(q(1-mmr))
+  // 교차 청산가(0원 기준, v0.4~): 지갑 + 평가손익 = 0 → L = E − cash/q
   const L = E.liqPrice(s);
-  ok(near(L, (E.netPos(s).entry - s.cash) / (1 - 0.004)), '교차 청산가 ' + L);
-  // 청산가에서 증거금률 = 100%
-  ok(near(E.marginRatio(s, L), 1, 1e-9), '청산가에서 증거금률 100%');
+  ok(near(L, E.netPos(s).entry - s.cash), '교차 청산가 ' + L);
+  // 청산가에서 자산 = 0원
+  ok(Math.abs(E.equity(s, L)) < 1e-6, '청산가에서 자산 0원');
 }
 
 // 2) 증거금 부족
@@ -130,7 +130,7 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   ok(E.netPos(s) && E.netPos(s).side === 'short' && near(E.netPos(s).margin, 500.01, 1e-3), '격리 숏 증거금 ' + (E.netPos(s) && E.netPos(s).margin));
   ok(near(s.cash, 1000 - E.netPos(s).margin), '격리 증거금 분리');
   const L = E.liqPrice(s);
-  ok(near(E.marginRatio(s, L), 1, 1e-9), '격리 청산가에서 100%');
+  ok(Math.abs(E.netPos(s).margin + E.upnl(E.netPos(s), L)) < 1e-6, '격리 청산가에서 증거금 0원');
   E.onMark(s, L + 1, book(L + 1));
   ok(!E.netPos(s) && near(s.cash, 1000 - 500, 1e-3), '격리 청산: 증거금만 잃음 ' + s.cash);
 }
@@ -170,13 +170,13 @@ const book = (mid) => ({ asks: [[mid + 0.1, 0.5], [mid + 0.2, 1], [mid + 1, 5]],
   ok(!E.place(s, { kind: 'market', side: 'sell', qty: 0.1, reduceOnly: true }, book(50000)).ok, '롱 없으면 롱 정리 안 됨');
 }
 
-// 12) 양방향 교차 청산가: 롱·숏을 함께 넣은 식에서 증거금률 100%
+// 12) 양방향 교차 청산가: 롱·숏을 함께 넣은 식에서 지갑 + 평가손익 = 0원
 {
   const s = E.create(2000); s.lev = 20; s.feeT = 0;
   E.applyFill(s, { side: 'buy', qty: 0.4, px: 50000, t: 1 });
   E.applyFill(s, { side: 'sell', qty: 0.1, px: 50000, t: 2 });
   const L = E.liqPrice(s, s.pos.long);
-  ok(L && near(E.marginRatio(s, L), 1, 1e-9), '교차 롱+숏 청산가에서 100% ' + L);
+  ok(L && Math.abs(s.cash + E.upnlAll(s, L)) < 1e-6, '교차 롱+숏 청산가에서 0원 ' + L);
   ok(near(E.liqPrice(s, s.pos.short), L), '교차는 롱·숏 청산가가 같음');
   const res = E.onMark(s, L - 1, book(L - 1));
   ok(res && res.liq && !s.pos.long && !s.pos.short && near(s.cash, 0), '교차 청산: 둘 다 정리, 지갑 0');

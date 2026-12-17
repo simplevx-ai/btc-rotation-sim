@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>코인 선물 모의투자 — BTCUSDT 무기한 모의 선물</title>
-<meta name="description" content="OKX·바이낸스 실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습. 1분~일봉 차트, 호가창, 지정가·시장가·조건부 주문, 교차·격리, 청산가, 펀딩비, 순환매 차수 기록.">
+<meta name="description" content="OKX·바이낸스 실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습. 1분~일봉 차트, 호가창, 지정가·시장가·조건부 주문, 교차·격리, 청산가, 펀딩비, 순환매 도우미·위기 대응 비교·순환매 공부.">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/rot.css">
 </head>
 <body class="c-okx">
 <header class="bar">
@@ -128,6 +129,7 @@
       <button data-bt2="fills">체결 내역</button>
       <button data-bt2="phist">포지션 기록</button>
       <button data-bt2="bills">자산 변동</button>
+      <button data-bt2="rot">순환매</button>
       <span class="sp"></span>
       <button class="ghost sm" id="btnCancelAll">미체결 모두 취소</button>
       <button class="ghost sm" id="btnCloseAll">시장가 전량 정리</button>
@@ -151,8 +153,12 @@
 <script src="js/feed.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/replay.js"></script>
+<script src="js/rotation.js"></script>
+<script src="js/crisis.js"></script>
+<script src="js/study.js"></script>
+<script src="js/rotui.js"></script>
 <script src="updater.js"></script>
-<script>const APP_VERSION = '0.4.6';</script>
+<script>const APP_VERSION = '0.5.0';</script>
 <script src="js/app.js"></script>
 </body>
 </html>

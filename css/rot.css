@@ -1,0 +1,87 @@
+/* v0.5.0 순환매 탭·위기 대응 비교·공부·옛 기록(옛 '순환매 연습' 앱에서 옮긴 기능). app.css의 색·글꼴 변수를 그대로 씀 */
+.rot { padding: 10px 12px 14px; }
+.rtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.rtools button { border: 1px solid #2a2a2a; background: var(--p2); border-radius: 6px; padding: 6px 10px; color: var(--tx); font-weight: 600; white-space: nowrap; }
+.rtools button:hover { border-color: #555; }
+.rtools .cnt { color: var(--warn); font-weight: 400; margin-left: 4px; font-size: 11px; }
+.rtools .rrule { color: var(--tx2); font-size: 11.5px; margin-left: 4px; }
+.rgrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .85fr); gap: 10px; align-items: start; }
+.rcard { background: var(--p); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.rcard h4 { margin: 0 0 8px; font-size: 13px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.rcard h4 small { color: var(--tx2); font-weight: 400; }
+.rcard + .rcard.sub { margin-top: 10px; }
+.rcard p { margin: 4px 0; color: var(--tx2); }
+.rcard p b { color: var(--tx); font-family: var(--mono); }
+.hrow { display: grid; grid-template-columns: 112px minmax(0, auto) minmax(0, 1fr); gap: 2px 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #161616; }
+.hrow > span { color: var(--tx2); }
+.hrow > b { font: 600 13px var(--mono); white-space: nowrap; }
+.hrow > em { font-style: normal; color: var(--tx2); font-size: 11.5px; }
+.hrow .gone { color: var(--warn); font-weight: 600; }
+.hbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.hbtns button { border: 1px solid #2a2a2a; background: var(--p2); border-radius: 5px; padding: 6px 10px; color: var(--tx); font-size: 12px; min-height: 32px; }
+.hbtns button:hover { border-color: #555; }
+.hbtns button:disabled { opacity: .45; cursor: not-allowed; }
+.hbtns button.pri { background: var(--tx); color: var(--bg); border-color: var(--tx); font-weight: 700; }
+.hfill { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; color: var(--tx2); font-size: 11.5px; }
+.hfill button { border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; color: var(--tx2); font-size: 11.5px; min-height: 28px; }
+.hfill button:hover { color: var(--tx); border-color: #555; }
+.wlist { list-style: none; margin: 0; padding: 0; }
+.wlist li { position: relative; padding: 5px 0 5px 15px; border-bottom: 1px solid #161616; color: var(--tx); }
+.wlist li::before { content: ""; position: absolute; left: 0; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: var(--tx3); }
+.wlist li.bad::before { background: var(--down); } .wlist li.warn::before { background: var(--warn); }
+.wlist li.ok::before { background: var(--up); } .wlist li.info::before { background: #7fb0ff; }
+.rnote { color: var(--tx3) !important; font-size: 11px; margin-top: 8px !important; }
+.sgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
+.sgrid span { display: block; color: var(--tx2); font-size: 11px; }
+.sgrid b { font: 600 13px var(--mono); }
+.warnline { color: var(--down) !important; }
+
+/* 넓은 창(비교·공부·옛 기록) */
+.mbox.wide { width: min(880px, 100%); }
+.mbox.wide .mbody { padding: 12px 14px 16px; }
+.mbody h5 { margin: 14px 0 6px; font-size: 13px; color: var(--tx); }
+.mbody .rcard { margin-bottom: 10px; }
+.mbody .seg.three { grid-template-columns: 1fr 1fr 1fr; }
+.mbody .btn2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.mbody .btn2 button, .mbody .wbtn { border: 1px solid #2a2a2a; background: var(--p2); border-radius: 8px; padding: 9px 8px; font-weight: 700; color: var(--tx); }
+.mbody .btn2 button.pri { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+.mbody .btn2 button:disabled { opacity: .45; cursor: wait; }
+.mbody .wbtn { width: 100%; margin-top: 8px; }
+.mbody .wbtn.sub { background: none; color: var(--tx2); font-weight: 600; }
+.mbody .rowin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.mbody .rowin input { background: var(--p2); border: 1px solid var(--line); border-radius: 5px; padding: 6px 7px; color: var(--tx); }
+.mbody .rowin button { border: 1px solid #2a2a2a; border-radius: 6px; padding: 6px 10px; color: var(--tx); background: var(--p2); }
+.mbody .msg { color: var(--warn); margin-top: 8px; }
+.mbody canvas.lc { width: 100%; height: 180px; display: block; margin-top: 6px; }
+.mbody canvas.lc.tall { height: 210px; }
+.mbody .lg { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; margin-top: 4px; }
+.tw { overflow-x: auto; }
+table.rt { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.rt th { color: var(--tx2); font-weight: 400; font-size: 11.5px; text-align: left; padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rt td { padding: 6px; border-bottom: 1px solid #161616; font-size: 12px; color: var(--tx); vertical-align: top; }
+.rt td.n { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.rt th.n { text-align: right; }
+.sbox { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; background: var(--p); }
+.sbox summary { padding: 10px 12px; cursor: pointer; font-weight: 600; color: var(--tx); }
+.sbox .body { padding: 0 14px 12px; color: var(--tx2); }
+.sbox .body b { color: var(--tx); }
+.sbox .body ul, .sbox .body ol { padding-left: 18px; margin: 6px 0; }
+.sbox .body li { margin: 3px 0; }
+.sbox .body .note { color: var(--tx3); font-size: 11.5px; }
+.sbox .body ul.small { font-size: 12px; }
+
+@media (max-width: 1100px) {
+  .rgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rgrid > .help { grid-column: 1 / span 2; }
+}
+@media (max-width: 720px) {
+  .rot { padding: 8px; }
+  .rgrid { grid-template-columns: minmax(0, 1fr); }
+  .rgrid > .help { grid-column: auto; }
+  .hrow { grid-template-columns: 96px minmax(0, 1fr); }
+  .hrow > em { grid-column: 1 / span 2; }
+  .hbtns button { flex: 1 1 calc(50% - 6px); }
+  .sgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mbody .btn2 { grid-template-columns: 1fr; }
+}
+.hblk + .hblk { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }

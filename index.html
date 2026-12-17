@@ -3,21 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>코인 선물 모의투자 — BTCUSDT 무기한 모의 선물</title>
+<title>코인 선물 모의투자 — BTC·ETH·SOL·XRP USDT 무기한 모의 선물</title>
 <meta name="description" content="OKX·바이낸스 실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습. 1분~일봉 차트, 호가창, 지정가·시장가·조건부 주문, 교차·격리, 청산가, 펀딩비, 순환매 도우미·위기 대응 비교·순환매 공부.">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/rot.css">
+<link rel="stylesheet" href="css/app.css?v=0.6.0">
+<link rel="stylesheet" href="css/rot.css?v=0.6.0">
+<link rel="stylesheet" href="css/inst.css?v=0.6.0">
 </head>
 <body class="c-okx">
 <header class="bar">
   <div class="brand"><img src="icons/icon-192.png" alt=""><span>코인 선물 모의투자</span></div>
-  <button class="inst" id="instBtn" title="종목">
-    <span class="coin">₿</span><b>BTCUSDT</b><small>무기한</small><span class="lv" id="hLev">10x</span>
-  </button>
+  <div class="instw">
+    <button class="inst" id="instBtn" title="종목 고르기 (BTC·ETH·SOL·XRP)" aria-haspopup="listbox">
+      <span class="coin c-BTC" id="hCoin">₿</span><b id="hInst">BTCUSDT</b><small>무기한 <i class="caret">▾</i></small><span class="lv" id="hLev" title="레버리지 조정">10x</span>
+    </button>
+    <div class="ipick hide" id="instPick" role="listbox"></div>
+  </div>
   <div class="last"><b id="hLast">-</b><span id="hChg">-</span></div>
   <dl class="stats">
     <div><dt>마크 가격</dt><dd id="hMark">-</dd></div>
@@ -25,7 +29,7 @@
     <div><dt>펀딩비 / 남은 시간</dt><dd><span id="hFund">-</span> / <span id="hFundT">-</span></dd></div>
     <div><dt>24시간 최고</dt><dd id="hHigh">-</dd></div>
     <div><dt>24시간 최저</dt><dd id="hLow">-</dd></div>
-    <div><dt>24시간 거래량(BTC)</dt><dd id="hVol">-</dd></div>
+    <div><dt id="hVolL">24시간 거래량(BTC)</dt><dd id="hVol">-</dd></div>
     <div><dt>24시간 거래대금(USDT)</dt><dd id="hTurn">-</dd></div>
   </dl>
   <div class="right">
@@ -68,14 +72,14 @@
       <select id="grp" title="가격 묶기"><option value="0.1">0.1</option><option value="1">1</option><option value="10">10</option><option value="50">50</option><option value="100">100</option></select>
     </div>
     <div id="bookView">
-      <div class="bh"><span>가격(USDT)</span><span>수량(BTC)</span><span>합계(BTC)</span></div>
+      <div class="bh"><span>가격(USDT)</span><span id="bhQ">수량(BTC)</span><span id="bhS">합계(BTC)</span></div>
       <div class="asks" id="asks"></div>
       <div class="mid"><b id="midPx">-</b><span id="midMark"></span></div>
       <div class="bids" id="bids"></div>
       <div class="ratio"><span class="b" id="rB">B 50%</span><span class="s" id="rS">50% S</span><i id="rBar"></i></div>
     </div>
     <div id="tradesView" class="hide">
-      <div class="bh"><span>가격(USDT)</span><span>수량(BTC)</span><span>시간</span></div>
+      <div class="bh"><span>가격(USDT)</span><span id="bhT">수량(BTC)</span><span>시간</span></div>
       <div id="trades"></div>
     </div>
   </section>
@@ -149,16 +153,17 @@
 <div class="catchbar hide" id="catchBar"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
-<script src="js/engine.js"></script>
-<script src="js/feed.js"></script>
-<script src="js/chart.js"></script>
-<script src="js/replay.js"></script>
-<script src="js/rotation.js"></script>
-<script src="js/crisis.js"></script>
-<script src="js/study.js"></script>
-<script src="js/rotui.js"></script>
-<script src="updater.js"></script>
-<script>const APP_VERSION = '0.5.0';</script>
-<script src="js/app.js"></script>
+<script src="js/engine.js?v=0.6.0"></script>
+<script src="js/feed.js?v=0.6.0"></script>
+<script src="js/chart.js?v=0.6.0"></script>
+<script src="js/replay.js?v=0.6.0"></script>
+<script src="js/rotation.js?v=0.6.0"></script>
+<script src="js/crisis.js?v=0.6.0"></script>
+<script src="js/study.js?v=0.6.0"></script>
+<script src="js/rotui.js?v=0.6.0"></script>
+<script src="updater.js?v=0.6.0"></script>
+<!-- 화면 파일 주소의 ?v= 는 APP_VERSION·sw.js CACHE와 같이 올린다(브라우저가 옛 파일과 새 파일을 섞어 쓰지 않게) -->
+<script>const APP_VERSION = '0.6.0';</script>
+<script src="js/app.js?v=0.6.0"></script>
 </body>
 </html>

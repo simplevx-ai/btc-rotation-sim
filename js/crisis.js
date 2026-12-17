@@ -19,36 +19,37 @@
 
   const pathOf = (c) => (c.close >= c.open ? [c.open, c.low, c.high, c.close] : [c.open, c.high, c.low, c.close]);
   const OFF = [0, 15e3, 30e3, 59e3];
-  const mk = (p, t) => ({ asks: [[p, 1e9]], bids: [[p, 1e9]], last: p, mark: p, t });
-
   // m1 = [{time, open, high, low, close}] 오래된 것부터, e = 진입 봉 번호(그 봉 시가에 진입)
-  // P = {side, seed, marginPct, lev, trig, hedgeRel, marginAdds, feeT, feeM, step, tp, maxAdds, fundRate(t)→비율}
+  // P = {inst?, side, seed, marginPct, lev, trig, hedgeRel, marginAdds, feeT, feeM, step, tp, maxAdds, fundRate(t)→비율}
   function run(m1, e, P, mid) {
+    const inst = P.inst || 'BTC', sp = E.spec(inst);
+    const mk = (p, t) => ({ inst, asks: [[p, 1e9]], bids: [[p, 1e9]], last: p, mark: p, t });
     const d = P.side === 'long' ? 1 : -1;
     const dir = P.side, opp = d > 0 ? 'short' : 'long';
     const s = E.create(P.seed, 'hedge');
     s.lev = P.lev; s.mode = 'isolated'; s.feeT = P.feeT; s.feeM = P.feeM;
+    const B = E.posOf(s, inst);
     const entryP = m1[e].open, t0 = m1[e].time;
     const M0 = P.seed * P.marginPct / 100;
-    const q0 = E.floorQ(M0 * P.lev / entryP);
+    const q0 = E.floorQ(M0 * P.lev / entryP, inst);
     const trigMove = P.trig / 100 / P.lev;
     const trigP = entryP * (1 - d * trigMove);
     const passed = (p, lv) => (d > 0 ? p <= lv : p >= lv);
     const log = [];
     let acts = 0;
     const say = (t, m, act) => { log.push({ t, m }); if (act !== false) acts += 1; };
-    const fx = (v) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
-    const open = (side, q, p, t) => E.place(s, { kind: 'market', side: side === 'long' ? 'buy' : 'sell', posSide: side, qty: q, tag: '비교' }, mk(p, t));
+    const fx = (v) => v.toLocaleString('en-US', { maximumFractionDigits: sp.dec });
+    const open = (side, q, p, t) => E.place(s, { inst, kind: 'market', side: side === 'long' ? 'buy' : 'sell', posSide: side, qty: q, tag: '비교' }, mk(p, t));
     const close = (side, q, p, t, tag) => {
-      const ps = s.pos[side]; if (!ps) return null;
-      return E.place(s, { kind: 'market', side: side === 'long' ? 'sell' : 'buy', posSide: side, qty: Math.min(q, ps.qty), reduceOnly: true, tag: tag || '정리' }, mk(p, t));
+      const ps = B[side]; if (!ps) return null;
+      return E.place(s, { inst, kind: 'market', side: side === 'long' ? 'sell' : 'buy', posSide: side, qty: Math.min(q, ps.qty), reduceOnly: true, tag: tag || '정리' }, mk(p, t));
     };
     const closeAll = (p, t, tag) => { for (const ps of E.list(s)) close(ps.side, ps.qty, p, t, tag); };
     const fundRate = P.fundRate || (() => 0.0001);
 
     const r0 = open(dir, q0, entryP, t0);
     if (!r0.ok) return { id: mid, error: r0.msg, final: 0, pct: 0, worst: 0, worstPct: 0, liq: false, reason: '진입 못 함', exitT: t0, acts: 0, log: [{ t: t0, m: '진입 못 함: ' + r0.msg }], curve: [], entryP, trigP, fees: 0, funding: 0 };
-    say(t0, (dir === 'long' ? '롱' : '숏') + ' 진입 ' + q0.toFixed(4) + ' BTC @ ' + fx(entryP) + ' (격리 증거금 ' + M0.toFixed(0) + ' USDT, ' + P.lev + '배)', false);
+    say(t0, (dir === 'long' ? '롱' : '숏') + ' 진입 ' + q0.toFixed(sp.qdec) + ' ' + inst + ' @ ' + fx(entryP) + ' (격리 증거금 ' + M0.toFixed(0) + ' USDT, ' + P.lev + '배)', false);
     const st = { hedgeN: 0, ext: 0, rehedgeAt: 0, marginAdds: 0, partialDone: 0 };
     let crisis = false, done = false, reason = '', exitT = 0, worst = 0, liq = false;
     let nextF = Math.ceil((t0 + 1) / FUND_MS) * FUND_MS;
@@ -63,24 +64,24 @@
         // 0) 펀딩비(UTC 0·8·16시)
         while (t >= nextF) { if (E.list(s).length) E.applyFunding(s, fundRate(nextF), p, nextF); nextF += FUND_MS; }
         // 1) 강제청산(포지션마다 증거금 0원)
-        const had = { main: !!s.pos[dir], hedge: !!s.pos[opp] };
+        const had = { main: !!B[dir], hedge: !!B[opp] };
         E.onMark(s, p, mk(p, t));
-        if (had.hedge && !s.pos[opp]) { liq = true; say(t, '⚠️ 헤지 포지션 강제청산 @ ' + fx(p), false); }
-        if (had.main && !s.pos[dir]) {
+        if (had.hedge && !B[opp]) { liq = true; say(t, '⚠️ 헤지 포지션 강제청산 @ ' + fx(p), false); }
+        if (had.main && !B[dir]) {
           liq = true; say(t, '⚠️ 본 포지션 강제청산 @ ' + fx(p) + ' (증거금 0원)', false);
           closeAll(p, t); done = true; reason = '강제청산'; exitT = t; break;
         }
-        const main = s.pos[dir];
+        const main = B[dir];
         // 2) 위기 신호
         if (!crisis && passed(p, trigP)) { crisis = true; say(t, '위기 신호 @ ' + fx(p) + ' (증거금 대비 −' + P.trig + '%)', false); }
         // 3) 방법별 행동
         if (mid === 'stop' && crisis) { closeAll(p, t, '손절'); say(t, '전량 손절 @ ' + fx(p)); done = true; reason = '손절'; exitT = t; break; }
         if (mid === 'partial' && crisis) {
-          if (st.partialDone === 0) { close(dir, E.floorQ(main.qty / 2), p, t, '부분 손절'); st.partialDone = 1; say(t, '절반 손절 @ ' + fx(p)); }
+          if (st.partialDone === 0) { close(dir, E.floorQ(main.qty / 2, inst), p, t, '부분 손절'); st.partialDone = 1; say(t, '절반 손절 @ ' + fx(p)); }
           else if (passed(p, entryP * (1 - d * trigMove * 1.6))) { closeAll(p, t, '손절'); say(t, '나머지 손절 @ ' + fx(p)); done = true; reason = '손절'; exitT = t; break; }
         }
         if (mid === 'hedge') {
-          const h = s.pos[opp];
+          const h = B[opp];
           if (h) {
             st.ext = d > 0 ? Math.min(st.ext, p) : Math.max(st.ext, p);
             if (d > 0 ? p >= st.ext * (1 + P.hedgeRel / 100) : p <= st.ext * (1 - P.hedgeRel / 100)) {
@@ -98,7 +99,7 @@
         if (mid === 'margin') {
           const lp = E.liqPrice(s, main);
           if (lp && Math.abs(p - lp) / p < 0.015 && st.marginAdds < P.marginAdds) {
-            const r = E.addMargin(s, dir, M0, p, t);
+            const r = E.addMargin(s, dir, M0, p, t, inst);
             if (r.ok) { st.marginAdds += 1; crisis = true; say(t, '증거금 추가 ' + st.marginAdds + '번째 +' + M0.toFixed(0) + ' USDT → 강제청산가 ' + fx(E.liqPrice(s, main))); }
             else st.marginAdds = P.marginAdds;
           }

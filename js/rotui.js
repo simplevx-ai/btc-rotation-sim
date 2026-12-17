@@ -6,9 +6,12 @@ const RotUI = (() => {
   let C = null; // app.js가 넘겨주는 연결 고리
   const E = () => window.Engine;
   const $ = (id) => document.getElementById(id);
-  const fp = (x) => (x == null || !isFinite(x)) ? '-' : x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // 가격·수량 소수 자리는 보고 있는 종목(BTC·ETH·SOL·XRP)마다
+  const IK = () => (C && C.inst ? C.inst() : 'BTC');
+  const SPC = (k) => E().spec(k || IK());
+  const fp = (x, k) => (x == null || !isFinite(x)) ? '-' : x.toLocaleString('en-US', { minimumFractionDigits: SPC(k).dec, maximumFractionDigits: SPC(k).dec });
   const fu = (x, d = 2) => (x == null || !isFinite(x)) ? '-' : x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const fq = (x) => (x == null || !isFinite(x)) ? '-' : x.toFixed(4);
+  const fq = (x, k) => (x == null || !isFinite(x)) ? '-' : x.toFixed(SPC(k).qdec);
   const fs = (x, d = 2) => (x == null || !isFinite(x)) ? '-' : (x > 0 ? '+' : '') + fu(x, d);
   const cls = (x) => x > 0 ? 'up' : x < 0 ? 'down' : '';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -22,19 +25,19 @@ const RotUI = (() => {
   const OLD_KEY = 'crot-v1', IMP_KEY = 'btcsim-crot-import-v1';
 
   // ---------- 지금 장 점검용 15분·1시간봉 ----------
-  const MK = { c15: [], c1h: [], at: 0, atT: 0, mode: '', busy: false };
+  const MK = { c15: [], c1h: [], at: 0, atT: 0, mode: '', inst: '', busy: false };
   async function loadMarket() {
     if (MK.busy) return;
-    const replay = C.mode() === 'replay', t = C.nowT(), now = Date.now();
-    const same = MK.mode === (replay ? 'replay' : 'live');
+    const replay = C.mode() === 'replay', t = C.nowT(), now = Date.now(), k = IK();
+    const same = MK.mode === (replay ? 'replay' : 'live') && MK.inst === k;
     if (same && !replay && now - MK.at < 5 * 60e3) return;
     if (same && replay && (Math.abs(t - MK.atT) < 15 * 60e3 || now - MK.at < 3000)) return;
     if (!same && now - MK.at < 1500) return;
     MK.busy = true;
     try {
       const end = replay ? t : undefined;
-      const [a, b] = await Promise.all([Feed.history('15m', end, replay), Feed.history('1h', end, replay)]);
-      MK.c15 = a.slice(-100); MK.c1h = b.slice(-120); MK.atT = t; MK.mode = replay ? 'replay' : 'live';
+      const [a, b] = await Promise.all([Feed.history('15m', end, replay, k), Feed.history('1h', end, replay, k)]);
+      MK.c15 = a.slice(-100); MK.c1h = b.slice(-120); MK.atT = t; MK.mode = replay ? 'replay' : 'live'; MK.inst = k;
     } catch (e) { /* 다음에 다시 */ }
     MK.at = Date.now(); MK.busy = false;
   }
@@ -42,10 +45,10 @@ const RotUI = (() => {
   // ---------- 순환매 탭 ----------
   let key = '';
   function draw(v) {
-    const s = C.S(), R = RC(), mk = C.M.mark || C.M.last;
+    const s = C.S(), R = RC(), mk = C.M.mark || C.M.last, ik = IK();
     loadMarket();
-    const L = E().list(s);
-    const k = [C.mode(), s.posMode, s.lev, s.mode, JSON.stringify(R), s.posHist.length, s.cash.toFixed(2), s.seed, s.deposits || 0,
+    const L = E().list(s, ik);
+    const k = [C.mode(), ik, s.posMode, E().levOf(s, ik), E().modeOf(s, ik), JSON.stringify(R), s.posHist.length, s.cash.toFixed(2), s.seed, s.deposits || 0,
       s.orders.map((o) => o.id + ':' + o.px + ':' + o.qty).join(','),
       L.map((p) => [p.id, p.qty, p.entry, p.lots.length, p.realized.toFixed(3), p.fees.toFixed(3), p.funding.toFixed(3), p.margin, p.lev].join('|')).join('/'),
       oldCount(), mk ? 1 : 0].join('#');
@@ -62,7 +65,7 @@ const RotUI = (() => {
       (oc != null ? '<button data-rt="old">옛 순환매 연습 기록<span class="cnt">' + oc + '판</span></button>' : '') +
       '<span class="rrule">' + esc(rule) + '</span></div>' +
       '<div class="rgrid"><section class="rcard help">' + helpHtml(s, R, mk) + '</section>' +
-      '<section class="rcard"><h4>지금 장 점검 <small>' + (C.mode() === 'replay' ? '재생 시각 기준' : '실시간') + '</small></h4><ul class="wlist" id="rotWarn"></ul><p class="rnote">정해진 기준으로 붙인 참고 표시입니다(예측·추천 아님).</p></section>' +
+      '<section class="rcard"><h4>지금 장 점검 <small>' + IK() + 'USDT · ' + (C.mode() === 'replay' ? '재생 시각 기준' : '실시간') + '</small></h4><ul class="wlist" id="rotWarn"></ul><p class="rnote">정해진 기준으로 붙인 참고 표시입니다(예측·추천 아님).</p></section>' +
       '<section class="rcard">' + statHtml(s) + '</section></div></div>';
   }
   const row = (a, b, c) => '<div class="hrow"><span>' + a + '</span><b>' + b + '</b><em>' + c + '</em></div>';
@@ -70,9 +73,9 @@ const RotUI = (() => {
 
   function helpHtml(s, R, mk) {
     if (!mk) return '<h4>순환매 도우미</h4><p>시세를 기다리는 중…</p>';
-    const ps = E().list(s);
+    const ps = E().list(s, IK());
     if (!ps.length) {
-      return '<h4>순환매 도우미 <small>포지션 없음</small></h4>' +
+      return '<h4>순환매 도우미 <small>' + IK() + 'USDT · 포지션 없음</small></h4>' +
         '<p>1차 진입 수량(1/' + R.split + ' 규칙): <b data-rf="flatq">-</b></p><p data-rf="flatm"></p>' +
         '<p>더 빠지면(숏은 오르면) 마지막 차수보다 ' + R.step + '%마다 ' + modeTxt(R) + ' 추매 → 반등하면 추가분만 정리 → 본전(판)에서 전량 정리를 반복합니다. 규칙은 ⚙ 순환매 규칙에서 바꿔요.</p>' +
         '<div class="hbtns"><button class="pri" data-rq="split">이 수량 주문 칸에 넣기</button></div>';
@@ -83,12 +86,12 @@ const RotUI = (() => {
   function posHelp(s, p, R, mk) {
     const pl = Rot.plan(s, p, R, mk), d = p.side, a = pl.after;
     const dn = d === 'long' ? '−' : '+', up = d === 'long' ? '+' : '−';
-    const beOrd = s.orders.find((o) => o.dyn === 'be' && (o.posSide === d || o.posSide === 'net'));
-    let h = '<div class="hblk"><h4>순환매 도우미 <span class="' + (d === 'long' ? 'up' : 'down') + '">' + nm(d) + ' ' + fq(p.qty) + ' BTC</span><small>1차 + 추매 ' + pl.adds + '번 · ' + p.lev + 'x ' + (p.mode === 'cross' ? '교차' : '격리') + '</small></h4>';
-    h += row('다음 추매', fp(pl.nextPx), fq(pl.nextQty) + ' BTC · 마지막 차수(' + pl.last.n + '차 ' + fp(pl.last.px) + ')에서 ' + dn + R.step + '% · 남은 추매 ' + Math.max(0, pl.addsLeft) + '번' +
+    const ik = IK(), beOrd = s.orders.find((o) => o.dyn === 'be' && E().instOf(o) === ik && (o.posSide === d || o.posSide === 'net'));
+    let h = '<div class="hblk"><h4>순환매 도우미 <span class="' + (d === 'long' ? 'up' : 'down') + '">' + ik + ' ' + nm(d) + ' ' + fq(p.qty) + ' ' + ik + '</span><small>1차 + 추매 ' + pl.adds + '번 · ' + p.lev + 'x ' + (p.mode === 'cross' ? '교차' : '격리') + '</small></h4>';
+    h += row('다음 추매', fp(pl.nextPx), fq(pl.nextQty) + ' ' + ik + ' · 마지막 차수(' + pl.last.n + '차 ' + fp(pl.last.px) + ')에서 ' + dn + R.step + '% · 남은 추매 ' + Math.max(0, pl.addsLeft) + '번' +
       ' <span class="gone" data-rf="passed-' + d + '"></span>' + (pl.addsLeft <= 0 ? ' <span class="gone">· 추매 한도</span>' : '') + (!pl.canAdd ? ' <span class="gone">· 증거금 모자람(최대 ' + fq(pl.maxQ) + ')</span>' : ''));
     if (a) h += row('추매하면', '평단 ' + fp(a.entry), '본전(판) ' + fp(a.rbe) + ' · 강제청산가 ' + fp(a.liq) + ' · 이 포지션 증거금 ' + fu(a.im) + ' USDT');
-    if (pl.sellLast) h += row(pl.last.n + '차 추가분 정리', fp(pl.sellLast), fq(pl.last.qty) + ' BTC · 그 차수 가격 ' + up + R.tp + '%');
+    if (pl.sellLast) h += row(pl.last.n + '차 추가분 정리', fp(pl.sellLast), fq(pl.last.qty) + ' ' + ik + ' · 그 차수 가격 ' + up + R.tp + '%');
     h += row('전량 정리 목표', '본전(판) ' + fp(pl.rbe), '이번 판 실현·수수료·펀딩·나올 때 수수료까지 합쳐 0 · 지금 판 손익 <span data-rf="rp-' + d + '"></span>' + (beOrd ? ' · <b>본전 주문 걸림 ' + fp(beOrd.px) + '</b>' : ''));
     h += row('강제청산가', fp(pl.liq), '증거금이 0원이 되는 가격(이 앱 기준)');
     h += '<div class="hbtns"><button data-ra="add" data-s="' + d + '"' + (pl.addsLeft <= 0 ? ' disabled' : '') + '>추매 지정가 걸기</button>' +
@@ -103,25 +106,26 @@ const RotUI = (() => {
   function live(v, s, R, mk) {
     if (!mk) return;
     const set = (k, h) => { const e = v.querySelector('[data-rf="' + k + '"]'); if (e && e.innerHTML !== h) e.innerHTML = h; };
-    const ps = E().list(s);
+    const ik = IK(), ps = E().list(s, ik);
     if (!ps.length) {
-      const f = Rot.flatQty(s, R, mk, mk);
-      set('flatq', fq(f.qty) + ' BTC');
-      set('flatm', '가능 잔고의 1/' + R.split + ' = 증거금 ' + fu(f.margin) + ' USDT × ' + s.lev + '배');
+      const f = Rot.flatQty(s, R, mk, mk, ik);
+      set('flatq', fq(f.qty) + ' ' + ik);
+      set('flatm', '가능 잔고(모든 종목 합)의 1/' + R.split + ' = 증거금 ' + fu(f.margin) + ' USDT × ' + f.lev + '배');
     }
     const inv = E().invested(s);
     for (const p of ps) {
       const last = p.lots[p.lots.length - 1], dd = p.side === 'long' ? 1 : -1;
-      const nx = last ? Math.round(last.px * (1 - dd * R.step / 100) * 10) / 10 : 0;
+      const nx = last ? E().roundPx(last.px * (1 - dd * R.step / 100), ik, 0) : 0;
       set('passed-' + p.side, nx && (dd > 0 ? mk <= nx : mk >= nx) ? '· 이미 지남(지금 걸면 바로 체결)' : '');
       const rp = E().roundPnl(s, mk, p);
       set('rp-' + p.side, '<span class="' + cls(rp) + '">' + fs(rp) + ' USDT (' + fs(rp / inv * 100) + '%)</span>');
     }
     const ok = MK.mode === (C.mode() === 'replay' ? 'replay' : 'live');
-    const w = Rot.warnings(s, R, mk, ok ? MK.c15 : [], ok ? MK.c1h : [], C.nowT());
+    const ok2 = ok && MK.inst === ik;
+    const w = Rot.warnings(s, R, mk, ok2 ? MK.c15 : [], ok2 ? MK.c1h : [], C.nowT(), ik);
     const el = v.querySelector('#rotWarn');
     if (el) {
-      const h = w.length ? w.map((x) => '<li class="' + x.lv + '">' + esc(x.m) + '</li>').join('') : '<li class="info">' + (MK.busy || !ok ? '분석 자료를 불러오는 중…' : '특별한 경고 없음') + '</li>';
+      const h = w.length ? w.map((x) => '<li class="' + x.lv + '">' + esc(x.m) + '</li>').join('') : '<li class="info">' + (MK.busy || !ok2 ? '분석 자료를 불러오는 중…' : '특별한 경고 없음') + '</li>';
       if (el.innerHTML !== h) el.innerHTML = h;
     }
   }
@@ -141,38 +145,38 @@ const RotUI = (() => {
   function onClick(e) {
     const b = e.target.closest('[data-ra],[data-rq],[data-rp],[data-rt]');
     if (!b || !b.closest('.rot')) return;
-    const s = C.S(), R = RC(), d = b.dataset.s, mk = C.M.mark || C.M.last;
+    const s = C.S(), R = RC(), d = b.dataset.s, mk = C.M.mark || C.M.last, ik = IK();
     if (b.dataset.rt) { ({ rules: openRules, cmp: openCompare, study: openStudy, old: () => openOld() })[b.dataset.rt](); return; }
     if (!(mk > 0)) { C.toast('아직 시세가 없어요', '연결될 때까지 잠깐 기다려 주세요', 'warn'); return; }
-    const p = d ? s.pos[d] : null;
+    const p = d ? E().posOf(s, ik)[d] : null;
     if (b.dataset.rq) {
       let q = 0;
-      if (b.dataset.rq === 'split') q = Rot.flatQty(s, R, C.getPx() || mk, mk).qty;
+      if (b.dataset.rq === 'split') q = Rot.flatQty(s, R, C.getPx() || mk, mk, ik).qty;
       else if (p && b.dataset.rq === 'base') q = p.lots[0].qty;
-      else if (p && b.dataset.rq === 'dbl') q = E().floorQ(p.lots[p.lots.length - 1].qty * 2);
+      else if (p && b.dataset.rq === 'dbl') q = E().floorQ(p.lots[p.lots.length - 1].qty * 2, ik);
       if (!(q > 0)) { C.toast('수량을 못 정했어요', '가능 잔고를 확인하세요', 'warn'); return; }
-      C.setQty(q); C.toast('주문 칸에 수량 넣음', fq(q) + ' BTC', ''); return;
+      C.setQty(q); C.toast('주문 칸에 수량 넣음', fq(q) + ' ' + ik, ''); return;
     }
     if (b.dataset.rp) {
       let px;
       if (b.dataset.rp === 'next') { if (!p) return; px = Rot.plan(s, p, R, mk).nextPx; }
       else px = (C.getPx() || mk) * (1 + (+b.dataset.rp) * R.step / 100);
-      C.setPx(Math.round(px * 10) / 10); C.toast('주문 칸에 가격 넣음', fp(px) + ' USDT (지정가)', ''); return;
+      C.setPx(E().roundPx(px, ik, 0)); C.toast('주문 칸에 가격 넣음', fp(px) + ' USDT (지정가)', ''); return;
     }
     if (C.catching()) { C.toast('잠깐만요', '꺼져 있던 동안의 시세로 맞추는 중이에요', 'warn'); return; }
     const kind = b.dataset.ra, before = s.fills.length;
     let r;
     if (kind === 'half') {
       if (!p) return;
-      const q = E().floorQ(p.qty / 2);
-      if (!(q >= E().QSTEP)) { C.toast('수량이 너무 작아요', '절반이 0.0001 BTC보다 작습니다', 'warn'); return; }
-      r = E().place(s, { kind: 'market', side: d === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? d : undefined, qty: q, reduceOnly: true, tag: '부분 손절(절반)' }, C.mkt());
+      const q = E().floorQ(p.qty / 2, ik);
+      if (!(q >= E().stepOf(ik))) { C.toast('수량이 너무 작아요', '절반이 최소 수량 ' + E().stepOf(ik) + ' ' + ik + '보다 작습니다', 'warn'); return; }
+      r = E().place(s, { inst: ik, kind: 'market', side: d === 'long' ? 'sell' : 'buy', posSide: s.posMode === 'hedge' ? d : undefined, qty: q, reduceOnly: true, tag: '부분 손절(절반)' }, C.mkt());
     } else r = Rot.placeHelper(s, d, kind, R, C.mkt());
     if (!r.ok) { C.toast('안 됨', r.msg, 'bad'); return; }
     const filled = s.fills.length !== before, o = r.order || {};
     if (kind === 'half') C.toast('절반 정리', '남은 수량·손실을 확인하세요' + (p.mode === 'cross' ? '(교차라 강제청산가도 멀어져요)' : '(격리는 강제청산가가 그대로예요)'), 'ok');
-    else if (!filled && kind === 'add') C.toast('추매 지정가 걸었어요', fq(o.qty) + ' BTC @ ' + fp(o.px) + ' · 판이 끝나면 자동 취소', '');
-    else if (!filled && kind === 'sell') C.toast('추가분 정리 지정가', fq(o.qty) + ' BTC @ ' + fp(o.px), '');
+    else if (!filled && kind === 'add') C.toast('추매 지정가 걸었어요', fq(o.qty) + ' ' + ik + ' @ ' + fp(o.px) + ' · 판이 끝나면 자동 취소', '');
+    else if (!filled && kind === 'sell') C.toast('추가분 정리 지정가', fq(o.qty) + ' ' + ik + ' @ ' + fp(o.px), '');
     else if (!filled && kind === 'be') C.toast('본전 전량 정리 걸었어요', '@ ' + fp(o.px) + ' · 추매·정리·펀딩 뒤에도 본전을 따라가요', '');
     C.announceFills(before); C.afterChange(); key = '';
   }
@@ -209,12 +213,12 @@ const RotUI = (() => {
   function openStudy() { C.openModal('순환매 공부', Study.html(), true); }
 
   // ---------- 위기 대응 비교 ----------
-  const CS = { h4: null, h4At: 0, last: null, batch: null, busy: false, msg: '' };
+  const CS = { h4: null, h4At: 0, h4Inst: '', last: null, batch: null, busy: false, msg: '' };
   function cmpP() {
     const c = C.P().cmp || {}, s = C.S(), R = RC();
     const n = (v, d) => (isFinite(v) && v > 0 ? v : d);
     return {
-      side: c.side === 'short' ? 'short' : 'long', seed: n(c.seed, 10000), marginPct: n(c.marginPct, 10), lev: n(c.lev, 20), trig: n(c.trig, 50),
+      inst: IK(), side: c.side === 'short' ? 'short' : 'long', seed: n(c.seed, 10000), marginPct: n(c.marginPct, 10), lev: n(c.lev, 20), trig: n(c.trig, 50),
       hedgeRel: n(c.hedgeRel, 2), marginAdds: c.marginAdds >= 0 ? c.marginAdds : 2, feeT: s.feeT, feeM: s.feeM, step: R.step, tp: R.tp, maxAdds: R.maxAdds,
     };
   }
@@ -226,7 +230,7 @@ const RotUI = (() => {
     const root = $('cmpRoot'); if (!root) return;
     const P = cmpP(), c = C.P().cmp || {}, dis = CS.busy ? ' disabled' : '';
     const f = (k, label, val, help) => '<label class="sel"><span>' + label + '<br><small class="mut">' + help + '</small></span><input data-ck="' + k + '" inputmode="decimal" value="' + val + '"></label>';
-    root.innerHTML = '<p>과거에 실제로 있었던 <b>급락(롱이 물리는 장면)</b>이나 <b>급등(숏이 물리는 장면)</b>을 골라, 고점(저점) 근처에서 들어갔다고 치고 7가지 대응을 <b>같은 시각·같은 가격·같은 크기</b>로 자동 실행합니다. 어느 방법이 손실을 덜 냈는지, 가장 크게 밀렸을 때 얼마나 위험했는지 비교합니다.</p>' +
+    root.innerHTML = '<p><b>' + P.inst + 'USDT</b>(보고 있는 종목)에서 과거에 실제로 있었던 <b>급락(롱이 물리는 장면)</b>이나 <b>급등(숏이 물리는 장면)</b>을 골라, 고점(저점) 근처에서 들어갔다고 치고 7가지 대응을 <b>같은 시각·같은 가격·같은 크기</b>로 자동 실행합니다. 어느 방법이 손실을 덜 냈는지, 가장 크게 밀렸을 때 얼마나 위험했는지 비교합니다.</p>' +
       '<p class="note">이 앱 엔진으로 계산: 격리 증거금 · 수수료(테이커 ' + +(P.feeT * 100).toFixed(4) + '%) · 펀딩비 8시간마다(기록 없으면 0.01%) · 강제청산은 증거금 0원일 때만 · 1분봉을 4번 나눠 계산 · 진입 뒤 약 24시간까지(중간에 본전이면 정리). 한 장면으로 결론 내지 말고 \'장면 5개 평균\'으로 확인하세요.</p>' +
       '<div class="seg"><button data-cs="long" class="' + (P.side === 'long' ? 'on' : '') + '">롱 (급락 장면)</button><button data-cs="short" class="' + (P.side === 'short' ? 'on' : '') + '">숏 (급등 장면)</button></div>' +
       f('seed', '시작 금액(USDT)', P.seed, '비교용 계좌(실제 계좌와 따로)') +
@@ -263,22 +267,23 @@ const RotUI = (() => {
     }
   }
   async function h4Bars() {
-    if (CS.h4 && Date.now() - CS.h4At < 3600e3) return CS.h4;
+    const k = IK();
+    if (CS.h4 && CS.h4Inst === k && Date.now() - CS.h4At < 3600e3) return CS.h4;
     say('지난 200일 4시간봉에서 급락·급등 장면 찾는 중…');
     let out = [], end = Date.now();
     for (let i = 0; i < 12; i++) {
-      const b = await spaced(() => Feed.history('4h', end, true));
+      const b = await spaced(() => Feed.history('4h', end, true, k));
       if (!b.length) break;
       out = b.filter((x) => x.time < end).concat(out); end = b[0].time;
     }
-    CS.h4 = out; CS.h4At = Date.now();
+    CS.h4 = out; CS.h4At = Date.now(); CS.h4Inst = k;
     return out;
   }
-  async function m1Bars(start, n, label) {
+  async function m1Bars(start, n, label, k) {
     const out = [];
     let t = start;
     while (out.length < n && t < Date.now() - 60e3) {
-      const b = await spaced(() => Feed.range('1m', t));
+      const b = await spaced(() => Feed.range('1m', t, k));
       if (!b.length) break;
       for (const x of b) if (x.time >= t && out.length < n) out.push(x);
       t = b[b.length - 1].time + 60e3;
@@ -295,14 +300,14 @@ const RotUI = (() => {
   }
   async function loadScene(P, t, fromPeak, label) {
     const start = Math.floor((fromPeak ? t - 2 * 3600e3 : t) / 60e3) * 60e3;
-    const m1 = await m1Bars(start, 1560, label);
+    const m1 = await m1Bars(start, 1560, label, P.inst);
     if (m1.length < 400) throw new Error('이 시간대 1분봉 자료가 부족합니다');
     return { m1, e: fromPeak ? Crisis.entryIndex(m1, P.side, 360) : 0 };
   }
-  async function fundFor(sc) {
+  async function fundFor(sc, k) {
     const a = sc.m1[sc.e].time, b = sc.m1[sc.m1.length - 1].time;
     let list = [];
-    try { list = await Feed.fundingHist(a, b + 60e3); } catch (e) { list = []; }
+    try { list = await Feed.fundingHist(a, b + 60e3, k); } catch (e) { list = []; }
     const map = new Map(list.map((x) => [x.t, x.rate]));
     let all = 0;
     for (let t = Math.ceil((a + 1) / 28800e3) * 28800e3; t <= b; t += 28800e3) all++;
@@ -329,7 +334,7 @@ const RotUI = (() => {
         sc = await loadScene(P, pick.t, true, kst(pick.t) + ' 장면(' + (P.side === 'long' ? '하락 ' : '상승 ') + pick.move.toFixed(1) + '%)');
       }
       say('펀딩비 기록 받는 중…');
-      const fr = await fundFor(sc);
+      const fr = await fundFor(sc, P.inst);
       P.fundRate = fr.rate;
       const res = Crisis.runAll(sc.m1, sc.e, P).sort((a, b) => b.final - a.final);
       CS.last = { P, sc, res, move: Crisis.sceneMove(sc.m1, sc.e, P.side), fr };
@@ -349,7 +354,7 @@ const RotUI = (() => {
       const done = [];
       for (let i = 0; i < picks.length; i++) {
         const sc = await loadScene(P, picks[i].t, true, '장면 ' + (i + 1) + '/' + picks.length + ' (' + kst(picks[i].t) + ')');
-        const fr = await fundFor(sc);
+        const fr = await fundFor(sc, P.inst);
         const res = Crisis.runAll(sc.m1, sc.e, Object.assign({}, P, { fundRate: fr.rate }));
         res.forEach((r, k) => {
           const a = agg[k]; a.n += 1; a.sum += r.pct; a.worst = Math.min(a.worst, r.worstPct); a.liq += r.liq ? 1 : 0;
@@ -389,7 +394,7 @@ const RotUI = (() => {
     const m1 = sc.m1, e = sc.e, entry = m1[e];
     const end = Math.max(...res.map((r) => r.exitT));
     const best = res[0], hold = res.find((r) => r.id === 'hold');
-    out.innerHTML = '<div class="rcard"><h4>장면</h4><p>' + nm(P.side) + ' 진입 <b>' + kst(entry.time) + '</b> @ <b>' + fp(entry.open) + '</b> · 수량 ' + fq(best.q0) + ' BTC · 이후 가장 ' + (P.side === 'long' ? '낮은' : '높은') + ' 곳 <b class="' + cls(move) + '">' + fs(move) + '%</b> · 위기 신호 ' + fp(best.trigP) + '</p>' +
+    out.innerHTML = '<div class="rcard"><h4>장면 <small>' + P.inst + 'USDT</small></h4><p>' + nm(P.side) + ' 진입 <b>' + kst(entry.time) + '</b> @ <b>' + fp(entry.open, P.inst) + '</b> · 수량 ' + fq(best.q0, P.inst) + ' ' + P.inst + ' · 이후 가장 ' + (P.side === 'long' ? '낮은' : '높은') + ' 곳 <b class="' + cls(move) + '">' + fs(move) + '%</b> · 위기 신호 ' + fp(best.trigP, P.inst) + '</p>' +
       '<canvas class="lc" id="cvP"></canvas><p class="rnote">가격 · 노란 선 진입가 · 주황 선 위기 신호</p>' +
       '<canvas class="lc tall" id="cvE"></canvas><div class="lg">' + res.map((r) => '<span style="color:' + r.color + '">■ ' + esc(r.name.replace(/\(.*\)/, '')) + '</span>').join('') + '</div>' +
       '<p class="rnote">방법별 계좌 손익(시작 금액 대비 USDT) 흐름 · 펀딩비 ' + fr.all + '번 중 실제 기록 ' + fr.real + '번(나머지는 0.01%로 계산)</p>' +
@@ -400,7 +405,7 @@ const RotUI = (() => {
       res.map((r) => '<details class="sbox"><summary><span style="color:' + r.color + '">■</span> ' + esc(r.name) + ' — ' + fs(r.pct) + '%</summary><div class="body"><p class="note">' + esc((Crisis.METHODS.find((m) => m.id === r.id) || {}).rule || '') + '</p><ul class="small">' + r.log.map((l) => '<li>' + dtm(l.t) + ' ' + esc(l.m) + '</li>').join('') + '</ul></div></details>').join('');
     const pts = [];
     for (let i = Math.max(0, e - 120); i < m1.length && m1[i].time <= end + 3600e3; i += 3) pts.push({ t: m1[i].time, v: m1[i].close });
-    if (pts.length > 1) lineChart($('cvP'), [{ pts, color: '#d9d9d9', w: 1.3 }], { t0: pts[0].t, t1: pts[pts.length - 1].t, fmt: (v) => v.toLocaleString('en-US', { maximumFractionDigits: 0 }), hlines: [{ v: entry.open, color: '#f0c419', label: '진입' }, { v: best.trigP, color: '#f0a33a', label: '위기 신호' }] });
+    if (pts.length > 1) lineChart($('cvP'), [{ pts, color: '#d9d9d9', w: 1.3 }], { t0: pts[0].t, t1: pts[pts.length - 1].t, fmt: (v) => v.toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 4 : v < 1000 ? 2 : 0 }), hlines: [{ v: entry.open, color: '#f0c419', label: '진입' }, { v: best.trigP, color: '#f0a33a', label: '위기 신호' }] });
     lineChart($('cvE'), res.map((r) => ({ pts: r.curve, color: r.color })), { t0: entry.time, t1: end, fmt: (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(0), hlines: [{ v: 0, color: '#9aa4b2', label: '본전' }] });
     $('cmpPractice').onclick = () => practice(entry.time - 3600e3, P.seed);
   }
@@ -455,8 +460,10 @@ const RotUI = (() => {
       '<div><span>평균 추매</span><b>' + st.avgAdds.toFixed(1) + '번</b></div><div><span>최고 판</span><b class="' + cls(st.best) + '">' + fs(st.best, 1) + '%</b></div><div><span>판 중 최대 손실</span><b class="' + cls(st.worst) + '">' + fs(st.worst, 1) + '%</b></div></div>' +
       '<p class="rnote">손절·청산으로 끝난 판 ' + st.stops + '개 · 마지막 지갑 ' + fu(a.cash) + ' USDT (시드 ' + fu(a.seed, 0) + ') · %는 시드 대비</p>' +
       (st.worst < -10 ? '<p class="warnline">한 판에 시드의 10% 넘게 잃었던 적이 있습니다. 분할 수(1/N)·추매 한도·판 손절을 다시 정해 보세요.</p>' : '') : '<p>끝난 판이 없습니다.</p>') + '</div>';
-    if (a.pos) h += '<div class="rcard"><h4>끝나지 않은 판 <small>옛 앱에서 멈춘 그대로</small></h4><p><span class="' + (a.pos.side === 'long' ? 'up' : 'down') + '">' + nm(a.pos.side) + '</span> ' + fq(a.pos.qty) + ' · 평단 <b>' + fp(a.pos.avg) + '</b> · 추매 ' + a.pos.adds + '번 · ' + (a.pos.openedAt ? dtm(a.pos.openedAt) + ' 시작' : '') + ' · 이번 판 실현 ' + fs(a.pos.realized) + ' · 수수료 ' + fu(a.pos.fees) + '</p><p class="rnote">이 앱 계좌로 옮겨지지 않아요(계산 방식이 달라서). 이어서 연습하려면 이 앱에서 새로 진입하세요.</p></div>';
-    h += '<h5>판 기록 (최근 것부터, 누르면 체결 내용)</h5>' + (a.rounds.length ? a.rounds.map((r, i) => '<details class="sbox" data-ri="' + i + '"><summary><span class="' + (r.side === 'long' ? 'up' : 'down') + '">' + nm(r.side) + '</span> ' + dtm(r.openedAt) + ' → ' + dtm(r.closedAt) + ' · 추매 ' + Math.max(0, (r.adds || 1) - 1) + '번 · <b class="' + cls(r.net) + '">' + fs(r.net) + ' (' + fs(r.pctSeed, 1) + '%)</b>' + (r.reason ? ' · <span class="down">' + esc(term(r.reason)) + '</span>' : '') + '</summary><div class="body"></div></details>').join('') : '<p>아직 끝난 판이 없습니다.</p>');
+    const ins = src.d.insts || {}, ik = Object.keys(ins);
+    if (ik.length > 1 || (ik[0] && ik[0] !== 'BTC')) h += '<p class="note">종목: ' + ik.map((k) => k + ' ' + ins[k] + '판').join(' · ') + ' — 옛 앱은 판마다 종목을 적지 않아 체결 가격대로 짐작했어요(옛 설정 종목 ' + esc(src.d.def || 'BTC') + ').</p>';
+    if (a.pos) h += '<div class="rcard"><h4>끝나지 않은 판 <small>옛 앱에서 멈춘 그대로</small></h4><p><b class="itag">' + a.pos.inst + 'USDT</b> <span class="' + (a.pos.side === 'long' ? 'up' : 'down') + '">' + nm(a.pos.side) + '</span> ' + fq(a.pos.qty, a.pos.inst) + ' ' + a.pos.inst + ' · 평단 <b>' + fp(a.pos.avg, a.pos.inst) + '</b> · 추매 ' + a.pos.adds + '번 · ' + (a.pos.openedAt ? dtm(a.pos.openedAt) + ' 시작' : '') + ' · 이번 판 실현 ' + fs(a.pos.realized) + ' · 수수료 ' + fu(a.pos.fees) + '</p><p class="rnote">이 앱 계좌로 옮겨지지 않아요(계산 방식이 달라서). 이어서 연습하려면 이 앱에서 새로 진입하세요.</p></div>';
+    h += '<h5>판 기록 (최근 것부터, 누르면 체결 내용)</h5>' + (a.rounds.length ? a.rounds.map((r, i) => '<details class="sbox" data-ri="' + i + '"><summary><b class="itag">' + r.inst + '</b> <span class="' + (r.side === 'long' ? 'up' : 'down') + '">' + nm(r.side) + '</span> ' + dtm(r.openedAt) + ' → ' + dtm(r.closedAt) + ' · 추매 ' + Math.max(0, (r.adds || 1) - 1) + '번 · <b class="' + cls(r.net) + '">' + fs(r.net) + ' (' + fs(r.pctSeed, 1) + '%)</b>' + (r.reason ? ' · <span class="down">' + esc(term(r.reason)) + '</span>' : '') + '</summary><div class="body"></div></details>').join('') : '<p>아직 끝난 판이 없습니다.</p>');
     h += '<div class="btn2"><button id="oldExp">옛 기록 백업 파일 저장</button>' + impBtn(true) + '</div>';
     C.openModal('옛 순환매 연습 기록', h, true);
     document.querySelectorAll('[data-os]').forEach((b) => b.onclick = () => openOld(b.dataset.os));
@@ -465,7 +472,7 @@ const RotUI = (() => {
       const body = el.querySelector('.body'); if (!el.open || body.childElementCount) return;
       const r = a.rounds[+el.dataset.ri];
       body.innerHTML = '<p class="note">실현 ' + fs(r.realized) + ' · 수수료 ' + fu(r.fees) + ' · 판 중 최저 ' + fs(r.minPnl) + ' · 최대 차수 ' + (r.maxLots || '-') + '</p><div class="tw"><table class="rt"><tr><th>시각</th><th>내용</th><th class="n">가격</th><th class="n">수량</th><th class="n">손익</th></tr>' +
-        (r.fills || []).map((f) => '<tr><td>' + dtm(f.t) + '</td><td>' + esc(term(f.type)) + ' <span class="mut">' + esc(f.kind || '') + '</span></td><td class="n">' + fp(f.price) + '</td><td class="n">' + fq(+f.qty) + '</td><td class="n ' + cls(f.pnl) + '">' + (f.pnl ? fs(f.pnl) : '') + '</td></tr>').join('') + '</table></div>';
+        (r.fills || []).map((f) => '<tr><td>' + dtm(f.t) + '</td><td>' + esc(term(f.type)) + ' <span class="mut">' + esc(f.kind || '') + '</span></td><td class="n">' + fp(+f.price, r.inst) + '</td><td class="n">' + fq(+f.qty, r.inst) + '</td><td class="n ' + cls(f.pnl) + '">' + (f.pnl ? fs(f.pnl) : '') + '</td></tr>').join('') + '</table></div>';
     }));
     $('oldExp').onclick = () => {
       const txt = localStorage.getItem(src.key) || JSON.stringify(src.d);

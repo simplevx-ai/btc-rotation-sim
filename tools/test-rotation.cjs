@@ -26,7 +26,7 @@ const mk = Rot.flatMkt;
 {
   const s = E.create(10000, 'hedge'); s.lev = 10;
   E.place(s, { kind: 'market', side: 'buy', posSide: 'long', qty: 0.1 }, mk(50000, 1));
-  const p = s.pos.long, R = Rot.cfg({});
+  const p = s.pos.BTC.long, R = Rot.cfg({});
   let pl = Rot.plan(s, p, R, 50000);
   ok(pl.nextPx === 49500 && near(pl.nextQty, 0.1), '다음 추매 49500 · 0.1 (' + pl.nextPx + ')');
   ok(pl.adds === 0 && pl.addsLeft === 4 && !pl.passed && pl.sellLast === null, '추매 0번·남은 4번·추가분 없음');
@@ -38,8 +38,8 @@ const mk = Rot.flatMkt;
   ok(near(Rot.plan(s, p, Rot.cfg({ rot: { addMode: 'double' } }), 50000).nextQty, 0.2), '2배 방식 수량');
   // 숏은 반대 방향
   E.place(s, { kind: 'market', side: 'sell', posSide: 'short', qty: 0.1 }, mk(50000, 2));
-  const ps = Rot.plan(s, s.pos.short, R, 50000);
-  ok(ps.nextPx === 50500 && Rot.plan(s, s.pos.short, R, 50600).passed, '숏 다음 추매 50500(위로)');
+  const ps = Rot.plan(s, s.pos.BTC.short, R, 50000);
+  ok(ps.nextPx === 50500 && Rot.plan(s, s.pos.BTC.short, R, 50600).passed, '숏 다음 추매 50500(위로)');
 }
 
 // 4) 도우미 주문: 추매 지정가 → 체결 → 추가분 정리 → 본전 전량 정리(따라감) → 판이 끝나면 추매 주문 취소
@@ -50,17 +50,17 @@ const mk = Rot.flatMkt;
   let r = Rot.placeHelper(s, 'long', 'add', R, mk(50000, 2));
   ok(r.ok && r.order.kind === 'limit' && r.order.px === 49500 && r.order.rot === 'add' && s.orders.length === 1, '추매 지정가 걸림');
   E.onTrade(s, 49500, mk(49500, 3));
-  ok(s.pos.long.lots.length === 2 && s.orders.length === 0 && s.fills[0].maker, '추매 체결(메이커)');
+  ok(s.pos.BTC.long.lots.length === 2 && s.orders.length === 0 && s.fills[0].maker, '추매 체결(메이커)');
   r = Rot.placeHelper(s, 'long', 'sell', R, mk(49500, 4));
   ok(r.ok && r.order.reduceOnly && near(r.order.px, 49797) && near(r.order.qty, 0.1), '추가분 정리 지정가 49797 · 0.1 (' + r.order.px + ')');
   E.cancel(s, r.order.id, 5);
   r = Rot.placeHelper(s, 'long', 'be', R, mk(49500, 6));
-  const o = r.order, rbe = E.roundBreakEven(s, s.pos.long);
+  const o = r.order, rbe = E.roundBreakEven(s, s.pos.BTC.long);
   ok(r.ok && o.dyn === 'be' && o.px >= rbe && o.px - rbe < 0.1 + 1e-9 && near(o.qty, 0.2), '본전 주문 = 본전(판) 위로 0.1 올림 ' + o.px + ' / ' + rbe);
   // 펀딩비가 나가면 본전이 올라가고 주문도 따라감
   E.applyFunding(s, 0.001, 49500, 7);
   Rot.pre(s, 8);
-  const rbe2 = E.roundBreakEven(s, s.pos.long);
+  const rbe2 = E.roundBreakEven(s, s.pos.BTC.long);
   ok(rbe2 > rbe && o.px >= rbe2 && o.px - rbe2 < 0.1 + 1e-9, '펀딩 뒤 본전 주문이 따라 올라감 ' + o.px);
   // 다시 걸면 이전 본전 주문은 취소(한 개만)
   Rot.placeHelper(s, 'long', 'be', R, mk(49500, 9));
@@ -68,7 +68,7 @@ const mk = Rot.flatMkt;
   // 본전에 체결되면 이번 판 손익이 0 이상(나올 때 메이커라 조금 남음)
   const bo = s.orders.find((x) => x.dyn === 'be');
   E.onTrade(s, bo.px + 1, mk(bo.px + 1, 10));
-  ok(!s.pos.long && s.posHist[0].net >= 0 && s.posHist[0].net < 0.2 * 49800 * 0.0003 + 0.05, '본전 전량 정리 → 판 손익 ' + s.posHist[0].net.toFixed(4));
+  ok(!s.pos.BTC.long && s.posHist[0].net >= 0 && s.posHist[0].net < 0.2 * 49800 * 0.0003 + 0.05, '본전 전량 정리 → 판 손익 ' + s.posHist[0].net.toFixed(4));
   ok(s.posHist[0].how === '본전 전량 정리', '포지션 기록에 정리 방법');
   // 판이 끝난 뒤 남은 도우미 추매는 취소
   E.place(s, { kind: 'market', side: 'buy', posSide: 'long', qty: 0.1 }, mk(50000, 11));
@@ -90,10 +90,10 @@ const mk = Rot.flatMkt;
   let s = mkS();
   ok(Rot.post(s, Rot.cfg({}), 46000, mk(46000, 2)).length === 0, '손실 8%면 아무것도 안 함');
   const w = Rot.post(s, Rot.cfg({}), 44900, mk(44900, 3));
-  ok(w.length === 1 && !w[0].done && s.pos.long, '끔: 경고만(포지션 그대로)');
+  ok(w.length === 1 && !w[0].done && s.pos.BTC.long, '끔: 경고만(포지션 그대로)');
   s = mkS();
   const a = Rot.post(s, Rot.cfg({ rot: { autoStop: true } }), 44900, mk(44900, 4));
-  ok(a.length === 1 && a[0].done && !s.pos.long && s.posHist[0].how === '판 손절(자동)', '켬: 시장가 전량 정리, 기록 태그');
+  ok(a.length === 1 && a[0].done && !s.pos.BTC.long && s.posHist[0].how === '판 손절(자동)', '켬: 시장가 전량 정리, 기록 태그');
   s = mkS(); E.deposit(s, 10000, 50000, 5);
   ok(Rot.post(s, Rot.cfg({ rot: { autoStop: true } }), 44900, mk(44900, 6)).length === 0, '충전하면 기준(넣은 돈)도 커짐');
   ok(Rot.post(mkS(), Rot.cfg({ rot: { stopPct: 0, autoStop: true } }), 30000, mk(30000, 7)).length === 0, '판 손절 0이면 없음');
@@ -149,6 +149,41 @@ const mk = Rot.flatMkt;
   ok(JSON.stringify(old).length > 0 && old.live.rounds.length === 2, '읽기만 함(원본 그대로)');
 }
 
+// 8-2) 옛 기록에 ETH·SOL·XRP 판이 있으면 그 종목으로(옛 앱은 판마다 종목을 안 적어서 체결 가격대로 짐작)
+{
+  const f = (price) => [{ t: 1, type: '진입', side: 'buy', qty: 1, price, fee: 0, pnl: 0 }];
+  const R = (id, fills) => ({ id, side: 'long', openedAt: id, closedAt: id + 1, adds: 1, net: 1, pctSeed: 0.01, minPnl: 0, fills });
+  const old = {
+    s: { seed: 10000, inst: 'ETH-USDT-SWAP' },
+    live: { seed: 10000, cash: 10000, rounds: [R(1, f(3100)), R(2, f(150.5)), R(3, f(2.21)), R(4, f(96000)), R(5, [])], pos: { side: 'short', lots: [{ n: 1, qty: 3, price: 140 }], cost: 420, realized: 0, fees: 0 } },
+    replay: null,
+  };
+  const d = Rot.parseCrot(old);
+  ok(d.def === 'ETH' && d.accts.live.rounds.map((r) => r.inst).join() === 'ETH,SOL,XRP,BTC,ETH', '판마다 종목 짐작(가격 없으면 옛 설정 종목) ' + d.accts.live.rounds.map((r) => r.inst).join());
+  ok(d.accts.live.pos.inst === 'SOL' && d.insts.ETH === 2 && d.insts.SOL === 2 && d.insts.XRP === 1 && d.insts.BTC === 1, '끝나지 않은 판 SOL · 종목별 판 수');
+  ok(!('inst' in old.live.rounds[0]), '원본은 그대로(읽기만)');
+  ok(Rot.guessInst(0, 'XRP') === 'XRP' && Rot.guessInst(25000) === 'BTC' && Rot.guessInst(700) === 'ETH' && Rot.guessInst(9) === 'SOL' && Rot.guessInst(0.5) === 'XRP', '가격대 경계');
+}
+
+// 8-3) 다른 종목 순환매 도우미(ETH): 가격 0.01 · 수량 0.001 단위
+{
+  const s = E.create(10000, 'hedge'); s.lev = 10;
+  const R = Rot.cfg({});
+  const f = Rot.flatQty(s, R, 3000, 3000, 'ETH');
+  ok(near(f.qty, 1.666) && f.lev === 10, 'ETH 1/20 수량 = 500×10/3000 → 1.666 (0.001 단위로 내림) ' + f.qty);
+  E.place(s, { inst: 'ETH', kind: 'market', side: 'buy', qty: f.qty }, mk(3000.37, 1, 'ETH'));
+  E.place(s, { inst: 'BTC', kind: 'market', side: 'sell', qty: 0.01 }, mk(50000, 1, 'BTC'));
+  const p = E.posOf(s, 'ETH').long;
+  const pl = Rot.plan(s, p, R, 3000);
+  ok(near(pl.nextPx, 2970.37) && near(pl.nextQty, 1.666), '다음 추매 2970.37 · 같은 수량 ' + pl.nextPx);
+  ok(pl.after && near(pl.after.qty, 3.332) && near(pl.after.entry, 2985.37) && pl.after.liq === null && E.posOf(s, 'BTC').short, '추매 뒤 미리 보기(평단 2985.37 · 지갑이 커서 청산가 없음 · BTC 숏 그대로)');
+  const r = Rot.placeHelper(s, 'long', 'be', R, mk(3000, 2, 'ETH'));
+  ok(r.ok && r.order.inst === 'ETH' && near(r.order.px * 100, Math.round(r.order.px * 100)), '본전 정리 주문도 ETH · 0.01 단위 ' + (r.order && r.order.px));
+  ok(Rot.post(s, Object.assign({}, R, { stopPct: 0.0001, autoStop: false }), 2990, mk(2990, 3, 'ETH')).every((x) => x.inst === 'ETH'), '판 손절은 그 종목만');
+  const w = Rot.warnings(s, R, 3000, [], [], 3, 'ETH');
+  ok(Array.isArray(w), '장 점검(ETH)');
+}
+
 // 9) 위기 대응 비교: 이 앱 엔진(격리·수수료·펀딩·0원 청산)으로 7가지
 {
   const t0 = Date.UTC(2026, 0, 1, 7, 0);
@@ -180,6 +215,11 @@ const mk = Rot.flatMkt;
   const sc = Crisis.findScenes(h4, 'long', 3);
   ok(sc.length === 1 && sc[0].t === 10 * 14400e3, '급락 장면 찾기');
   ok(Crisis.entryIndex([{ high: 1, low: 1 }, { high: 5, low: 1 }, { high: 3, low: 1 }, { high: 2, low: 1 }], 'long', 4) === 2, '진입 = 고점 다음 봉');
+  // 다른 종목(SOL, 가격 1/333): 같은 모양 장면이면 같은 결론
+  const m3 = m1.map((c) => ({ time: c.time, open: c.open / 333.3333, high: c.high / 333.3333, low: c.low / 333.3333, close: c.close / 333.3333 }));
+  const rsol = Crisis.runAll(m3, 30, Object.assign({}, P, { inst: 'SOL' }));
+  const hs = rsol.find((r) => r.id === 'hold');
+  ok(hs.liq && near(hs.q0, Math.floor(1000 * 20 / 150 / 0.01) * 0.01) && rsol.every((r) => isFinite(r.final)), 'SOL 위기 비교(수량 0.01 단위) ' + hs.q0);
 }
 
 console.log(bad ? `실패 ${bad} / ${n}` : `순환매 시험 ${n}개 모두 통과`);

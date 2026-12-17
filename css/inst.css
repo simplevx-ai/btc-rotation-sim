@@ -1,0 +1,32 @@
+/* v0.6.0 종목 고르기(BTC·ETH·SOL·XRP) — OKX처럼 종목 이름을 누르면 목록이 열림 */
+.instw { position: relative; flex: none; }
+.inst .caret { font-style: normal; font-size: 10px; color: var(--tx2); }
+.inst .lv { cursor: pointer; }
+.inst .lv:hover { color: var(--tx); background: #2a2a2a; }
+.coin.c-BTC { background: #f7931a; }
+.coin.c-ETH { background: #627eea; }
+.coin.c-SOL { background: linear-gradient(135deg, #9945ff, #14f195); }
+.coin.c-XRP { background: #e6e7e8; color: #111 !important; }
+/* 머리줄이 옆으로 밀리는 칸(overflow)이라 목록은 화면에 고정해서 띄움(위치는 app.js가 맞춤) */
+.ipick { position: fixed; z-index: 60; width: min(360px, calc(100vw - 16px)); background: var(--p); border: 1px solid #2c2c2c; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.6); padding: 6px; }
+.ipick.hide { display: none; }
+.iph { display: grid; grid-template-columns: 1fr 96px 70px; gap: 6px; padding: 4px 8px 6px; font-size: 11px; color: var(--tx2); }
+.iph span:not(:first-child) { text-align: right; }
+.ipr { display: grid; grid-template-columns: 22px 1fr 96px 70px; gap: 6px; align-items: center; width: 100%; padding: 9px 8px; border-radius: 7px; text-align: left; min-height: 44px; }
+.ipr:hover { background: var(--p2); }
+.ipr.on { background: var(--p3); }
+.ipr .coin { width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 11px; display: grid; place-items: center; font-weight: 700; }
+.ipn { display: flex; flex-direction: column; min-width: 0; }
+.ipn b { font-size: 13px; }
+.ipn small { color: var(--tx2); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ipn em { font-style: normal; color: var(--warn); }
+.ipr .n { text-align: right; font-family: var(--mono); font-size: 12px; }
+.ipnote { margin: 6px 8px 4px; font-size: 11px; color: var(--tx2); line-height: 1.45; }
+/* 표의 종목 이름 · 다른 종목 차트로 가기 */
+.itag { font-size: 12px; white-space: nowrap; }
+.ilink { font-size: 11px; color: var(--tx2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-left: 4px; }
+.ilink:hover { color: var(--tx); }
+@media (max-width: 720px) {
+  .iph { grid-template-columns: 1fr 86px 62px; }
+  .ipr { grid-template-columns: 22px 1fr 86px 62px; }
+}

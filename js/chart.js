@@ -8,6 +8,8 @@ const Chart = (() => {
   let colors = { up: '#25a750', down: '#ca3f64' };
   const MA = [{ n: 7, c: '#f0b90b' }, { n: 25, c: '#e0478b' }, { n: 99, c: '#8a6cf0' }];
   let showMA = true;
+  let dec = 1; // 가격 소수 자리(종목마다: BTC 1, ETH·SOL 2, XRP 4)
+  const fmtPx = (p) => p.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
   const toT = (ms) => Math.floor(ms / 1000) + TZ;
 
@@ -20,7 +22,7 @@ const Chart = (() => {
       crosshair: { mode: LW.CrosshairMode.Normal, vertLine: { color: '#5a5a5a', labelBackgroundColor: '#2b2b2b' }, horzLine: { color: '#5a5a5a', labelBackgroundColor: '#2b2b2b' } },
       rightPriceScale: { borderColor: '#1c1c1c', scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: { borderColor: '#1c1c1c', timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7 },
-      localization: { locale: 'ko-KR', priceFormatter: (p) => p.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) },
+      localization: { locale: 'ko-KR', priceFormatter: (p) => fmtPx(p) },
     });
     candle = chart.addSeries(LW.CandlestickSeries, {
       upColor: colors.up, downColor: colors.down, borderVisible: false, wickUpColor: colors.up, wickDownColor: colors.down,
@@ -155,11 +157,18 @@ const Chart = (() => {
       // 12-15: 봉 색과 헷갈리지 않게 매수=노랑, 매도=분홍, 강제청산=주황 네모 + 글자·가격
       color: /강제/.test(f.act || '') ? '#FF8A00' : (f.side === 'buy' ? '#FFD60A' : '#FF4FD8'),
       shape: /강제/.test(f.act || '') ? 'square' : (f.side === 'buy' ? 'arrowUp' : 'arrowDown'), size: 1.6,
-      text: (/강제/.test(f.act || '') ? '청산 ' : (f.side === 'buy' ? '매수 ' : '매도 ')) + Number(f.px).toLocaleString('en-US', { maximumFractionDigits: 2 }),
+      text: (/강제/.test(f.act || '') ? '청산 ' : (f.side === 'buy' ? '매수 ' : '매도 ')) + Number(f.px).toLocaleString('en-US', { maximumFractionDigits: Math.max(2, dec) }),
     })).filter((m) => bars.length && m.time >= toT(bars[0].time)).sort((a, b) => a.time - b.time);
     markers.setMarkers(ms);
   }
 
+  // 종목을 바꿀 때 가격 소수 자리·최소 움직임 맞추기
+  function setPrecision(d, tick) {
+    dec = d;
+    if (!candle) return;
+    candle.applyOptions({ priceFormat: { type: 'price', precision: d, minMove: tick } });
+    chart.applyOptions({ localization: { locale: 'ko-KR', priceFormatter: (p) => fmtPx(p) } });
+  }
   function setColors(c) {
     colors = c;
     candle.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
@@ -183,5 +192,5 @@ const Chart = (() => {
   }
   const lastBar = () => bars[bars.length - 1] || null;
 
-  return { init, reset, setBars, update, tick, setLines, setFills, setColors, setMA, onHover, onClickPrice, lastBar, maAt, get barsCount() { return bars.length; } };
+  return { init, reset, setBars, update, tick, setLines, setFills, setColors, setPrecision, setMA, onHover, onClickPrice, lastBar, maAt, get barsCount() { return bars.length; } };
 })();

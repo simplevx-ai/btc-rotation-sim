@@ -1,4 +1,4 @@
-// 과거 차트 재생 시계: 고른 시각부터 OKX 1분봉을 받아, 봉 하나를 체결 4번(시가→저가/고가→종가)으로 풀어 흘려보낸다.
+// 과거 차트 재생 시계: 고른 시각부터 1분봉(OKX, 옛 시기는 바이낸스·비트스탬프 — feed.js 참고)을 받아, 봉 하나를 체결 4번(시가→저가/고가→종가)으로 풀어 흘려보낸다.
 // 화면과 상관없이 '틱'만 만든다. 받는 쪽(app.js)이 엔진·차트·호가에 넣는다.
 //  - 양봉은 시가→저가→고가→종가, 음봉은 시가→고가→저가→종가 순서로 움직였다고 본다(1분 안의 순서는 알 수 없어서).
 //  - 마크 가격은 OKX 마크 가격 1분봉을 같은 방식으로 쓴다(없으면 체결가).
@@ -31,8 +31,10 @@ const Replay = (() => {
       const [cs, ms] = await Promise.all([Feed.range('1m', from, k), Feed.markRange('1m', from, k).catch(() => [])]);
       if (my !== st || st.D[k] !== d) return;
       for (const m of ms) d.mark.set(m.time, m);
+      if (cs.src) d.src = cs.src;
       const fresh = cs.filter((c) => c.time >= from);
-      if (!fresh.length) { d.loadingTo = from + 100 * MIN; if (d.loadingTo > Date.now()) d.end = true; return; }
+      // 받은 게 없으면 앞으로 건너뜀(그 종목 자료가 아직 시작 전이면 시작 시각까지 한 번에)
+      if (!fresh.length) { d.loadingTo = Math.max(from + 100 * MIN, Math.ceil((Feed.earliest ? Feed.earliest(k) : 0) / MIN) * MIN); if (d.loadingTo > Date.now()) d.end = true; return; }
       for (const c of fresh) { d.buf.push(c); d.cache.set(c.time, c); }
       d.loadingTo = fresh[fresh.length - 1].time + MIN;
     } catch (e) {
@@ -157,7 +159,7 @@ const Replay = (() => {
   return {
     start, stop, play, setSpeed, stepTo, setInsts, m1Cached, fetchM1, pathOf, OFF,
     get on() { return !!st; }, get t() { return st ? st.t : 0; }, get playing() { return !!(st && st.playing); }, get main() { return st ? st.main : null; },
-    get insts() { return st ? Object.keys(st.D) : []; },
+    get insts() { return st ? Object.keys(st.D) : []; }, srcOf: (k) => (st && st.D[k] && st.D[k].src) || '',
     get speed() { return st ? st.speed : 0; }, get waiting() { return !!(st && st.playing && !st.queue.length && !ended()); }, get ended() { return ended(); },
   };
 })();

@@ -31,52 +31,125 @@ const Feed = (() => {
   }
 
   // 과거 봉: endMs 이전(없으면 최근) 봉을 오래된 것부터. inst 없으면 보고 있는 종목
+  //  endMs가 있으면(차트 뒤로 넘기기·재생) OKX에 없는 옛 시기도 아래 '10년 과거' 순서로 받는다.
   async function history(tfName, endMs, forceOkx, inst) {
     const k = inst || main;
-    if (src === 'okx' || forceOkx) {
-      const bar = OKX_BAR[tfName];
-      const base = 'https://www.okx.com/api/v5/market/';
-      let rows;
-      if (!endMs) {
-        rows = (await getJSON(base + 'candles?instId=' + okxId(k) + '&bar=' + bar + '&limit=300')).data || [];
-      } else {
-        rows = (await getJSON(base + 'history-candles?instId=' + okxId(k) + '&bar=' + bar + '&limit=100&after=' + endMs)).data || [];
-      }
+    if (!endMs && (src === 'okx' || forceOkx)) {
+      const rows = (await getJSON('https://www.okx.com/api/v5/market/candles?instId=' + okxId(k) + '&bar=' + OKX_BAR[tfName] + '&limit=300')).data || [];
       return rows.map((r) => ({ time: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[6], done: r[8] === '1' })).reverse();
     }
+    if (endMs && (src === 'okx' || forceOkx)) return before(tfName, endMs, k);
     const u = 'https://fapi.binance.com/fapi/v1/klines?symbol=' + k + 'USDT&interval=' + tfName + '&limit=' + (endMs ? 500 : 600) + (endMs ? '&endTime=' + (endMs - 1) : '');
     const rows = await getJSON(u);
-    return rows.map((r) => ({ time: r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], done: r[6] < Date.now() }));
+    const out = rows.map((r) => ({ time: r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], done: r[6] < Date.now() }));
+    return out.length || !endMs ? out : before(tfName, endMs, k);
   }
 
-  // ---- 과거 데이터(재생·꺼져 있던 동안 따라잡기용, 항상 OKX 공개 API) ----
+  // ---- 10년 과거(v0.7.0): OKX 1분봉은 2020년(솔라나 2021년)부터라, 그 전은 바이낸스 선물 → 바이낸스 현물 → 비트스탬프 순서로 받는다 ----
+  //  모두 키 없는 공개 주소이고 브라우저에서 바로 받아진다(12-22 확인). 선물이 없던 때는 현물 가격으로 연습한다.
+  //  from = 그곳 1분봉이 시작하는 시각(12-22 확인). 좋은 곳부터 차례로.
+  const U = Date.UTC;
+  const OLD = [
+    { id: 'okx', name: 'OKX', from: { BTC: U(2020, 0, 1), ETH: U(2020, 0, 1), XRP: U(2020, 0, 1), SOL: U(2021, 0, 22) } },
+    { id: 'bnf', name: '바이낸스 선물', from: { BTC: U(2019, 8, 8, 18), ETH: U(2019, 10, 27, 8), XRP: U(2020, 0, 6, 9), SOL: U(2020, 8, 14, 7) } },
+    { id: 'bns', name: '바이낸스 현물', from: { BTC: U(2017, 7, 17, 4), ETH: U(2017, 7, 17, 4), XRP: U(2018, 4, 4, 9), SOL: U(2020, 7, 11, 6) } },
+    { id: 'bst', name: '비트스탬프 현물(달러)', from: { BTC: U(2016, 11, 1), ETH: U(2017, 7, 17), XRP: U(2017, 0, 1) } },
+  ];
+  // 그 종목 자료가 시작하는 가장 이른 시각
+  const earliest = (k) => Math.min(...OLD.map((s) => s.from[k]).filter((x) => x != null));
+  // 그 종목 자료를 주는 곳들(좋은 곳부터) [{name, from}]
+  const sources = (k) => OLD.filter((s) => s.from[k] != null).map((s) => ({ name: s.name, from: s.from[k] }));
+  const BST_STEP = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
+  const bnRows = (rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ time: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }));
+  const bstRows = (j) => ((j && j.data && j.data.ohlc) || []).map((r) => ({ time: +r.timestamp * 1000, open: +r.open, high: +r.high, low: +r.low, close: +r.close, volume: +r.volume })).sort((a, b) => a.time - b.time);
+  // 한 곳에서 봉 받기. dir = 'fwd'(t부터 앞으로) | 'bwd'(t 전으로)
+  async function fromSrc(id, tfName, t, k, dir) {
+    const ms = TF_MS[tfName];
+    if (id === 'okx') {
+      const j = await getJSON(OKX + 'market/history-candles?instId=' + okxId(k) + '&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (dir === 'fwd' ? t + 100 * ms : t));
+      return rowsToBars(j.data || []);
+    }
+    if (id === 'bnf' || id === 'bns') {
+      const base = id === 'bnf' ? 'https://fapi.binance.com/fapi/v1/klines' : 'https://api.binance.com/api/v3/klines';
+      return bnRows(await getJSON(base + '?symbol=' + k + 'USDT&interval=' + tfName + '&limit=300' + (dir === 'fwd' ? '&startTime=' + t : '&endTime=' + (t - 1))));
+    }
+    const sec = Math.floor((dir === 'fwd' ? t : t - 1) / 1000);
+    return bstRows(await getJSON('https://www.bitstamp.net/api/v2/ohlc/' + k.toLowerCase() + 'usd/?step=' + BST_STEP[tfName] + '&limit=300&' + (dir === 'fwd' ? 'start=' : 'end=') + sec));
+  }
+  // startMs부터 앞으로: 그 시각을 덮는 가장 좋은 곳에서. 더 좋은 곳이 중간에 시작하면 거기까지만(다음 번엔 그곳에서)
+  async function forward(tfName, startMs, k) {
+    let cap = Infinity, err = null;
+    for (const s of OLD) {
+      const f = s.from[k];
+      if (f == null) continue;
+      if (f > startMs) { cap = Math.min(cap, f); continue; }
+      try {
+        const bars = (await fromSrc(s.id, tfName, startMs, k, 'fwd')).filter((b) => b.time >= startMs && b.time < cap);
+        if (bars.length) { bars.src = s.name; return bars; }
+      } catch (e) { err = e; }
+    }
+    if (err) throw err;
+    return [];
+  }
+  // endMs 전으로(차트 뒤로 넘기기): endMs 전 자료가 있는 가장 좋은 곳에서
+  async function before(tfName, endMs, k) {
+    let err = null;
+    for (const s of OLD) {
+      const f = s.from[k];
+      if (f == null || f >= endMs) continue;
+      try {
+        const bars = (await fromSrc(s.id, tfName, endMs, k, 'bwd')).filter((b) => b.time < endMs);
+        if (bars.length) { bars.src = s.name; return bars; }
+      } catch (e) { err = e; }
+    }
+    if (err) throw err;
+    return [];
+  }
+
+  // ---- 과거 데이터(재생·꺼져 있던 동안 따라잡기용). OKX 공개 API가 기본, 옛 시기는 위 순서 ----
   const OKX = 'https://www.okx.com/api/v5/';
   const rowsToBars = (rows) => rows.map((r) => ({ time: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: r.length > 6 ? +r[6] : 0 })).reverse();
-  // startMs부터 앞으로 봉 최대 100개(오래된 것부터). bar: '1m' 등
+  // startMs부터 앞으로 봉 최대 100~300개(오래된 것부터). bar: '1m' 등. 결과의 .src = 받은 곳 이름
   async function range(tfName, startMs, inst) {
-    const ms = TF_MS[tfName];
-    const j = await getJSON(OKX + 'market/history-candles?instId=' + okxId(inst || main) + '&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (startMs + 100 * ms));
-    return rowsToBars(j.data || []).filter((b) => b.time >= startMs);
+    return forward(tfName, startMs, inst || main);
   }
-  // 마크 가격 봉(청산 계산용)
+  // 마크 가격 봉(청산 계산용). OKX 시기만 있음(그 전은 체결가를 씀)
   async function markRange(tfName, startMs, inst) {
-    const ms = TF_MS[tfName];
-    const j = await getJSON(OKX + 'market/history-mark-price-candles?instId=' + okxId(inst || main) + '&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (startMs + 100 * ms));
+    const k = inst || main, ms = TF_MS[tfName];
+    if (startMs + 100 * ms <= OLD[0].from[k]) return [];
+    const j = await getJSON(OKX + 'market/history-mark-price-candles?instId=' + okxId(k) + '&bar=' + OKX_BAR[tfName] + '&limit=100&after=' + (startMs + 100 * ms));
     return rowsToBars(j.data || []).filter((b) => b.time >= startMs);
   }
-  // 실제 펀딩비 기록 [{t, rate}] 오래된 것부터 (OKX는 최근 약 3달만 줌)
+  // 실제 펀딩비 기록 [{t, rate}] 오래된 것부터. OKX는 최근 약 3달만 줘서, 그 전은 바이낸스 선물 기록(2019-09부터)으로 채운다
   async function fundingHist(fromMs, toMs, inst) {
-    const out = [];
+    const k = inst || main, out = [];
     let after = toMs + 1;
     for (let i = 0; i < 12; i++) {
-      const j = await getJSON(OKX + 'public/funding-rate-history?instId=' + okxId(inst || main) + '&limit=100&after=' + after);
+      const j = await getJSON(OKX + 'public/funding-rate-history?instId=' + okxId(k) + '&limit=100&after=' + after);
       const d = j.data || [];
       if (!d.length) break;
       for (const x of d) { const t = +x.fundingTime; if (t >= fromMs && t <= toMs) out.push({ t, rate: +(x.realizedRate || x.fundingRate) }); }
       after = +d[d.length - 1].fundingTime;
       if (after < fromMs) break;
     }
-    return out.sort((a, b) => a.t - b.t);
+    out.sort((a, b) => a.t - b.t);
+    const okxFirst = out.length ? out[0].t : Infinity;
+    if (okxFirst > fromMs + 8 * 3600e3) {
+      try {
+        const add = [];
+        let st = fromMs;
+        const end = Math.min(toMs, okxFirst - 1);
+        for (let i = 0; i < 6 && st < end; i++) {
+          const d = await getJSON('https://fapi.binance.com/fapi/v1/fundingRate?symbol=' + k + 'USDT&limit=1000&startTime=' + st + '&endTime=' + end);
+          if (!Array.isArray(d) || !d.length) break;
+          for (const x of d) add.push({ t: Math.round(+x.fundingTime / 60e3) * 60e3, rate: +x.fundingRate });
+          st = +d[d.length - 1].fundingTime + 1;
+          if (d.length < 1000) break;
+        }
+        return add.filter((x) => x.t < okxFirst).concat(out);
+      } catch (e) { /* 바이낸스 기록을 못 받으면 OKX 것만 */ }
+    }
+    return out;
   }
 
   // OKX 공개 유지증거금 단계표(교차) — 계약 수를 코인 수로 바꿔서
@@ -219,7 +292,7 @@ const Feed = (() => {
   }
 
   return {
-    on, start, stop, setTf, history, range, markRange, fundingHist, tiers, TF_MS, ALL,
+    on, start, stop, setTf, history, range, markRange, fundingHist, tiers, earliest, sources, TF_MS, ALL,
     get src() { return src; }, get tf() { return tf; }, get inst() { return main; }, set inst(k) { main = k; }, get status() { return state.status; },
   };
 })();

@@ -646,6 +646,7 @@
   document.addEventListener('click', (e) => { if (!$('instPick').classList.contains('hide') && !e.target.closest('#instPick, #instBtn')) $('instPick').classList.add('hide'); });
   function switchInst(k) {
     if (!INST[k] || k === P.inst) return;
+    if (mode === 'replay' && Replay.t < Feed.earliest(k)) { toast(k + ' 자료는 ' + kst(Feed.earliest(k)).slice(0, 10) + '부터 있어요', '재생 시각이 그보다 앞이라 바꿀 수 없어요', 'warn'); return; }
     P.inst = k; save();
     M.asks = []; M.bids = []; M.trades = []; M.last = 0; M.prevLast = 0; M.index = 0; curMin = null;
     M.mark = X[k].mark || 0; M.tick = X[k].tick || null; M.fund = X[k].fund || null;
@@ -1156,10 +1157,13 @@
     $('rpPlay').textContent = Replay.playing ? '⏸ 멈춤' : '▶ 재생';
     $('rpPlay').classList.toggle('on', Replay.playing);
     $('rpMsg').textContent = Replay.ended ? '지금 시각까지 왔어요' : Replay.waiting ? '과거 시세 받는 중…' : '';
+    const src = Replay.srcOf(P.inst);
+    if (src && $('fSrc').textContent !== src + ' 과거 1분봉') $('fSrc').textContent = src + ' 과거 1분봉';
     dirtyHead = true;
   }
   async function enterReplay(startMs, fresh, bal) {
     if (catching) { toast('잠깐만요', '꺼져 있던 동안을 맞추는 중이에요', 'warn'); return; }
+    if (startMs < Feed.earliest(P.inst)) { toast('그 때는 ' + P.inst + ' 자료가 없어요', kst(Feed.earliest(P.inst)).slice(0, 10) + '부터 골라 주세요', 'warn'); return; }
     saveNow();
     startMs = Math.floor(startMs / 60e3) * 60e3;
     if (fresh || !SR) {
@@ -1173,7 +1177,7 @@
     document.body.classList.add('replaying');
     $('rbar').classList.remove('hide');
     $('hDot').className = 'dot replay'; $('hDot').title = '과거 재생 중';
-    $('hSrc').textContent = '과거 재생'; $('fSrc').textContent = 'OKX 과거 1분봉';
+    $('hSrc').textContent = '과거 재생'; $('fSrc').textContent = '과거 1분봉';
     M.asks = []; M.bids = []; M.trades = []; M.last = 0; M.prevLast = 0; M.mark = 0; M.index = 0; M.tick = null; M.fund = null; curMin = null;
     X = blankX();
     posKey = ''; lotsOpen.clear(); afterChange(); drawModeBtns(); setOC(P.oc);
@@ -1204,30 +1208,47 @@
   }
   function replayModal() {
     if (mode === 'replay') { exitReplay(); return; }
-    const now = Date.now();
+    const now = Date.now(), k = P.inst, first = Feed.earliest(k);
     const def = new Date(now - 7 * 86400e3);
-    const dIso = def.getFullYear() + '-' + p2(def.getMonth() + 1) + '-' + p2(def.getDate());
-    openModal('과거 차트 재생 연습', '<p>고른 시각부터 실제 OKX 1분봉으로 차트·호가·체결을 다시 흘려보내며 연습합니다(보고 있는 종목과 포지션·주문이 있는 종목). <b>실시간 계좌와 따로인 재생 계좌</b>를 씁니다. 재생 중 실시간 계좌는 멈춰 있다가, 나오면 그동안의 시세로 맞춥니다.</p>' +
+    const dIso = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+    const srcs = Feed.sources(k).map((x) => x.name + ' ' + kst(x.from).slice(0, 7) + '~').join(' · ');
+    openModal('과거 차트 재생 연습', '<p>고른 시각부터 실제 1분봉으로 차트·호가·체결을 다시 흘려보내며 연습합니다(보고 있는 종목과 포지션·주문이 있는 종목). <b>실시간 계좌와 따로인 재생 계좌</b>를 씁니다. 재생 중 실시간 계좌는 멈춰 있다가, 나오면 그동안의 시세로 맞춥니다.</p>' +
+      '<p class="rp-src">' + k + ' 과거 1분봉(10년): ' + srcs + '<br>더 좋은 곳(위 순서 앞쪽)이 있는 때는 그곳을 써요. 선물이 없던 때는 현물 가격으로 연습하고, 펀딩비 기록이 없는 때는 0.01%로 계산해요.</p>' +
       (RS && SR ? '<button class="go" id="rpCont">이어서 하기 · ' + kst(RS.t) + ' (재생 계좌 포지션 ' + Engine.list(SR).length + '개 · 지갑 ' + fu(SR.cash) + ' USDT)</button><p class="note">또는 새로 시작:</p>' : '') +
-      '<div class="seg"><button data-ago="1">1일 전</button><button data-ago="7">1주 전</button><button data-ago="30">1달 전</button><button data-ago="90">3달 전</button><button data-ago="365">1년 전</button><button data-ago="rand">무작위(최근 2년)</button></div>' +
-      '<label class="sel">날짜 <input type="date" id="rpD" value="' + dIso + '" min="2020-03-01" max="' + new Date(now).toISOString().slice(0, 10) + '"></label>' +
+      '<div class="seg"><button data-ago="1">1일 전</button><button data-ago="7">1주 전</button><button data-ago="30">1달 전</button><button data-ago="365">1년 전</button><button data-ago="1095">3년 전</button><button data-ago="1825">5년 전</button><button data-ago="rand">무작위(10년)</button></div>' +
+      '<label class="sel">날짜 <input type="date" id="rpD" value="' + dIso(def) + '" min="' + dIso(new Date(first)) + '" max="' + dIso(new Date(now)) + '"></label>' +
       '<label class="sel">시각(한국) <input type="time" id="rpT" value="09:00"></label>' +
       '<label class="sel">재생 계좌 시작 금액(USDT) <input id="rpBal" inputmode="decimal" value="10000"></label>' +
-      '<button class="go" id="rpGo">새로 시작</button>');
+      '<button class="go" id="rpGo">새로 시작</button>' +
+      (k === 'BTC' ? '<button class="go alt" id="rpSpkBtn">⚡ 급등락 순간에서 시작 (비트코인 10년)</button><div id="rpSpk"></div>' : '<p class="note">⚡ 급등락 순간 목록은 비트코인만 있어요. 종목을 BTC로 바꾸면 보여요.</p>'));
+    const okBal = () => { const bal = parse($('rpBal').value); if (!(bal >= 10 && bal <= 1e8)) { toast('금액 확인', '10 ~ 1억 USDT 사이로 넣어 주세요', 'warn'); return 0; } return bal; };
     document.querySelectorAll('[data-ago]').forEach((b) => b.onclick = () => {
       let t;
-      if (b.dataset.ago === 'rand') t = now - (2 * 3600e3 + Math.random() * (730 * 86400e3 - 2 * 3600e3)); else t = now - (+b.dataset.ago) * 86400e3;
+      if (b.dataset.ago === 'rand') t = first + 2 * 3600e3 + Math.random() * (now - 4 * 3600e3 - first); else t = Math.max(first, now - (+b.dataset.ago) * 86400e3);
       const d = new Date(t);
-      $('rpD').value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+      $('rpD').value = dIso(d);
       $('rpT').value = p2(d.getHours()) + ':' + p2(d.getMinutes());
     });
     if ($('rpCont')) $('rpCont').onclick = () => { closeModal(); enterReplay(RS.t, false); };
     $('rpGo').onclick = () => {
       const t = new Date($('rpD').value + 'T' + ($('rpT').value || '09:00')).getTime();
-      const bal = parse($('rpBal').value);
-      if (!(t > Date.UTC(2020, 1, 29)) || t > Date.now() - 3600e3) { toast('시각 확인', '2020년 3월 ~ 1시간 전 사이로 골라 주세요', 'warn'); return; }
-      if (!(bal >= 10 && bal <= 1e8)) { toast('금액 확인', '10 ~ 1억 USDT 사이로 넣어 주세요', 'warn'); return; }
+      if (!(t >= first) || t > Date.now() - 3600e3) { toast('시각 확인', kst(first).slice(0, 10) + ' ~ 1시간 전 사이로 골라 주세요', 'warn'); return; }
+      const bal = okBal(); if (!bal) return;
       closeModal(); enterReplay(t, true, bal);
+    };
+    if ($('rpSpkBtn')) $('rpSpkBtn').onclick = () => {
+      $('rpSpkBtn').classList.add('hide');
+      Spikes.open($('rpSpk'), {
+        url: 'data/spikes-btc.json?v=' + APP_VERSION, what: '비트코인',
+        onPick: async (t, r, text) => {
+          const bal = okBal(); if (!bal) return;
+          t = Math.max(t, first);
+          if (t > Date.now() - 3600e3) { toast('너무 최근이에요', '1시간 전보다 앞 순간을 골라 주세요', 'warn'); return; }
+          closeModal();
+          await enterReplay(t, true, bal);
+          if (mode === 'replay') toast('⚡ 급등락 연습', text + ' · ' + kst(t) + '부터 시작해요', 'ok');
+        },
+      });
     };
   }
   $('btnReplay').onclick = replayModal;
@@ -1258,7 +1279,7 @@
   function startFeed() {
     if (mode !== 'live') return;
     const name = P.src === 'okx' ? 'OKX' : '바이낸스';
-    $('hSrc').textContent = name; $('fSrc').textContent = name + ' 공개 데이터';
+    $('hSrc').textContent = name; $('fSrc').textContent = name;
     const k = P.inst;
     M.asks = []; M.bids = []; M.trades = []; M.last = 0; M.prevLast = 0; M.mark = X[k].mark || 0; M.fund = X[k].fund || null; M.tick = X[k].tick || null;
     Feed.start(P.src, P.tf, k);

@@ -272,3 +272,17 @@ body.replaying .chartp { box-shadow: inset 0 0 0 1px #3a2c0e; }
 .pbub { position: absolute; top: -22px; left: 0; transform: translateX(-50%); background: var(--tx); color: var(--bg); font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 6px; pointer-events: none; white-space: nowrap; line-height: 18px; }
 .pbub.off { display: none; }
 .lqh { color: var(--warn); }
+
+/* 급등락 순간 고르기(v0.7.0) */
+.sk-f { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.sk-f label.sel { flex: 1 1 200px; }
+.sk-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
+.sk-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; width: 100%; text-align: left; padding: 8px 9px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--tx); cursor: pointer; }
+.sk-row:hover { background: var(--p2); }
+.sk-t { font-family: var(--mono); color: var(--tx2); min-width: 128px; }
+.sk-m { font-weight: 700; min-width: 128px; font-family: var(--mono); }
+.sk-st { color: #f5c518; letter-spacing: -1px; } .sk-st i { font-style: normal; opacity: .22; }
+.sk-a { flex-basis: 100%; font-size: 12px; color: var(--tx2); padding-left: 2px; }
+.sk-more { width: 100%; padding: 9px; background: var(--p2); border: 0; color: var(--tx2); cursor: pointer; }
+.rp-src { font-size: 12px; color: var(--tx2); line-height: 1.5; }
+.mbody .go.alt { background: var(--p3); color: var(--tx); border: 1px solid var(--line); }

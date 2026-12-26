@@ -1,10 +1,10 @@
 // 차트: TradingView Lightweight Charts(아파치 2.0) 위에 캔들·거래량·이동평균·내 주문선·체결 표시
 const Chart = (() => {
   'use strict';
-  const LW = window.LightweightCharts;
+  let LW = window.LightweightCharts;
   const TZ = -new Date().getTimezoneOffset() * 60; // 한국 = +9시간(초). 차트는 UTC로 그려서 시간만 옮겨 보여 준다.
   let chart, candle, vol, maS = [], markers = null;
-  let bars = [], tfMs = 60e3, lines = [], onLoadMore = null, loadingMore = false, noMore = false;
+  let bars = [], tfMs = 60e3, lines = [], onLoadMore = null, loadingMore = false, noMore = false, gen = 0;
   let colors = { up: '#25a750', down: '#ca3f64' };
   const MA = [{ n: 7, c: '#f0b90b' }, { n: 25, c: '#e0478b' }, { n: 99, c: '#8a6cf0' }];
   let showMA = true;
@@ -14,6 +14,7 @@ const Chart = (() => {
   const toT = (ms) => Math.floor(ms / 1000) + TZ;
 
   function init(el, opts) {
+    LW = window.LightweightCharts; // 차트 프로그램이 이 파일보다 늦게 도착했을 수 있음
     colors = opts.colors || colors;
     chart = LW.createChart(el, {
       autoSize: true,
@@ -84,8 +85,10 @@ const Chart = (() => {
 
   async function more() {
     loadingMore = true;
+    const my = gen;
     try {
       const older = await onLoadMore(bars[0].time);
+      if (my !== gen) return; // 받는 동안 종목·시간봉이 바뀌었으면 새 차트에 섞지 않음
       const fresh = (older || []).filter((b) => b.time < bars[0].time);
       if (!fresh.length) { noMore = true; return; }
       const ts = chart.timeScale();
@@ -116,7 +119,7 @@ const Chart = (() => {
   }
 
   function setBars(list, tfMsNew, loadMore) {
-    bars = list.slice(); tfMs = tfMsNew; onLoadMore = loadMore; noMore = false;
+    bars = list.slice(); tfMs = tfMsNew; onLoadMore = loadMore; noMore = false; gen++;
     redrawAll();
     chart.timeScale().scrollToRealTime();
   }

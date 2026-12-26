@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>코인 선물 모의투자 — BTC·ETH·SOL·XRP USDT 무기한 모의 선물</title>
-<!-- 비밀번호 화면 --><script src="gate.js"></script><script>window.DANDI_GATE||document.write('<p style="padding:24px;font:16px/1.6 sans-serif">화면을 불러오지 못했어요. 새로고침해 주세요.</p><plaintext hidden>')</script>
+<!-- 비밀번호 화면 --><script src="gate.js"></script><script>window.DANDI_GATE||(function(){var n=9;try{var c=+sessionStorage.getItem('dandi-try')||0;sessionStorage.setItem('dandi-try',c+1);n=c}catch(e){}var a=n<3&&navigator.onLine!==false;if(!a)try{sessionStorage.removeItem('dandi-try')}catch(e){}document.write('<div style="padding:24px;font:18px/1.6 sans-serif;word-break:keep-all">'+(a?'인터넷이 느려요. 다시 불러오고 있어요…':'인터넷이 약해서 화면을 받지 못했어요.<br><button onclick="location.reload()" style="margin-top:12px;min-height:52px;padding:0 22px;border:0;border-radius:12px;background:#0b1f4b;color:#fff;font:inherit;font-weight:700">다시 불러오기</button>')+'</div><plaintext hidden>');if(a)setTimeout(function(){location.reload()},1500*(n+1))})()</script>
 <meta name="description" content="OKX·바이낸스 실제 비트코인 선물 시세로 하는 1인 모의 선물 매매 연습. 1분~일봉 차트, 호가창, 지정가·시장가·조건부 주문, 교차·격리, 청산가, 펀딩비, 순환매 도우미·위기 대응 비교·순환매 공부.">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=0.7.1">
-<link rel="stylesheet" href="css/rot.css?v=0.7.1">
-<link rel="stylesheet" href="css/inst.css?v=0.7.1">
+<link rel="stylesheet" href="css/app.css?v=0.7.2">
+<link rel="stylesheet" href="css/rot.css?v=0.7.2">
+<link rel="stylesheet" href="css/inst.css?v=0.7.2">
 </head>
 <body class="c-okx">
 <header class="bar">
@@ -153,19 +153,20 @@
 </footer>
 <div class="catchbar hide" id="catchBar"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
-<script src="js/engine.js?v=0.7.1"></script>
-<script src="js/feed.js?v=0.7.1"></script>
-<script src="js/chart.js?v=0.7.1"></script>
-<script src="js/replay.js?v=0.7.1"></script>
-<script src="js/rotation.js?v=0.7.1"></script>
-<script src="js/crisis.js?v=0.7.1"></script>
-<script src="js/study.js?v=0.7.1"></script>
-<script src="js/rotui.js?v=0.7.1"></script>
-<script src="js/spikes.js?v=0.7.1"></script>
-<script src="updater.js?v=0.7.1"></script>
 <!-- 화면 파일 주소의 ?v= 는 APP_VERSION·sw.js CACHE와 같이 올린다(브라우저가 옛 파일과 새 파일을 섞어 쓰지 않게) -->
-<script>const APP_VERSION = '0.7.1';</script>
-<script src="js/app.js?v=0.7.1"></script>
+<script>const APP_VERSION = '0.7.2';</script>
+<script>
+/* 차트 도구(바깥 서버)를 12초까지만 기다렸다가 앱을 시작한다. 바깥 서버가 멈춰도 앱은 열리고 차트만 빠진다 */
+(function () {
+  var files = ["js/engine.js?v=0.7.2", "js/feed.js?v=0.7.2", "js/chart.js?v=0.7.2", "js/replay.js?v=0.7.2", "js/rotation.js?v=0.7.2", "js/crisis.js?v=0.7.2", "js/study.js?v=0.7.2", "js/rotui.js?v=0.7.2", "js/spikes.js?v=0.7.2", "updater.js?v=0.7.2", "js/app.js?v=0.7.2"];
+  var on = false, t = setTimeout(start, 12000), lib = document.createElement('script');
+  files.forEach(function (u) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = u; document.head.appendChild(l); });
+  function start() {
+    if (on) return; on = true; clearTimeout(t);
+    files.forEach(function (u) { var s = document.createElement('script'); s.src = u; s.async = false; document.body.appendChild(s); });
+  }
+  lib.src = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js'; lib.crossOrigin = 'anonymous'; lib.onload = lib.onerror = start; document.head.appendChild(lib);
+})();
+</script>
 </body>
 </html>

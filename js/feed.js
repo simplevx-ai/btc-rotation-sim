@@ -26,8 +26,12 @@ const Feed = (() => {
 
   async function getJSON(url) {
     const r = await fetch(url, { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    if (!r.ok) throw new Error('서버 응답 ' + r.status);
+    let j;
+    try { j = await r.json(); } catch (e) { throw new Error(e instanceof SyntaxError ? '시세 서버가 엉뚱한 답을 보냈어요' : '답을 받다가 끊겼어요'); }
+    // OKX는 바쁠 때 정상 응답(200)에 오류 번호만 담아 보내기도 한다(빈 자료로 잘못 보지 않게)
+    if (j && typeof j.code === 'string' && j.code !== '0') throw new Error('시세 서버가 바빠요 ' + j.code);
+    return j;
   }
 
   // 과거 봉: endMs 이전(없으면 최근) 봉을 오래된 것부터. inst 없으면 보고 있는 종목
@@ -41,6 +45,7 @@ const Feed = (() => {
     if (endMs && (src === 'okx' || forceOkx)) return before(tfName, endMs, k);
     const u = 'https://fapi.binance.com/fapi/v1/klines?symbol=' + k + 'USDT&interval=' + tfName + '&limit=' + (endMs ? 500 : 600) + (endMs ? '&endTime=' + (endMs - 1) : '');
     const rows = await getJSON(u);
+    if (!Array.isArray(rows)) throw new Error('시세 서버가 엉뚱한 답을 보냈어요');
     const out = rows.map((r) => ({ time: r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], done: r[6] < Date.now() }));
     return out.length || !endMs ? out : before(tfName, endMs, k);
   }
@@ -172,13 +177,20 @@ const Feed = (() => {
   function bookSoon() { if (!bookTimer) bookTimer = setTimeout(() => { bookTimer = 0; bookOut(); }, 100); }
 
   function ws(url, onOpen, onMsg, name) {
-    let sock, pingT, retry = 0, closedByUs = false;
+    let sock, pingT, retry = 0, closedByUs = false, lastMsg = 0;
     const open = () => {
       if (!alive) return;
       sock = new WebSocket(url);
       sock._name = name;
-      sock.onopen = () => { retry = 0; onOpen(sock); pingT = setInterval(() => { try { if (src === 'okx') sock.send('ping'); } catch (e) {} }, 20000); setStatus('live'); };
-      sock.onmessage = (e) => { if (e.data === 'pong') return; let d; try { d = JSON.parse(e.data); } catch (x) { return; } onMsg(d, sock); };
+      sock.onopen = () => {
+        retry = 0; lastMsg = Date.now(); onOpen(sock);
+        pingT = setInterval(() => {
+          if (Date.now() - lastMsg > 45000) { try { sock.close(); } catch (e) {} return; } // 끊긴 줄 모르고 조용한 연결(지하·와이파이 바뀜): 닫으면 아래에서 다시 연결
+          try { if (src === 'okx') sock.send('ping'); } catch (e) {}
+        }, 20000);
+        setStatus('live');
+      };
+      sock.onmessage = (e) => { lastMsg = Date.now(); if (e.data === 'pong') return; let d; try { d = JSON.parse(e.data); } catch (x) { return; } onMsg(d, sock); };
       sock.onclose = () => {
         clearInterval(pingT);
         if (closedByUs || !alive) return;

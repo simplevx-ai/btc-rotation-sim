@@ -150,7 +150,7 @@
   const COLORS = { okx: { up: '#25a750', down: '#ca3f64' }, kr: { up: '#f6465d', down: '#3b82f6' } };
   document.body.className = P.color === 'kr' ? 'c-kr' : 'c-okx';
   if (!window.LightweightCharts) {
-    $('chart').innerHTML = '<div class="empty">차트 프로그램을 받지 못했어요. 인터넷 연결을 확인하고 새로 고침 해 주세요.</div>';
+    $('chart').innerHTML = '<div class="empty">차트 프로그램을 받지 못했어요. 인터넷 연결을 확인해 주세요.<br><button type="button" class="reset" onclick="location.reload()" style="margin-top:12px;min-height:44px;padding:0 18px;border:1px solid #555;border-radius:10px;background:#222;color:#fff;font-size:15px">다시 불러오기</button></div>';
   }
   const hasChart = !!window.LightweightCharts;
   if (hasChart) Chart.init($('chart'), { colors: COLORS[P.color] || COLORS.okx });
@@ -164,11 +164,13 @@
       const k = P.inst;
       const bars = await Feed.history(P.tf, 0, false, k);
       if (my !== loadSeq || k !== P.inst) return;
+      if (!bars.length) throw new Error('봉 자료가 비어 있어요');
       Chart.setBars(bars, Feed.TF_MS[P.tf], (oldest) => Feed.history(P.tf, oldest, false, k));
       Chart.setMA(P.ma);
       drawLines(); Chart.setFills(fillsI());
       legend(Chart.lastBar(), Chart.maAt(Chart.barsCount - 1));
     } catch (e) {
+      if (my !== loadSeq) return; // 그 사이 다른 차트로 바뀌었으면 옛 실패는 무시
       $('legend').textContent = '차트를 받지 못했어요(' + e.message + '). 잠시 뒤 다시 시도합니다.';
       setTimeout(() => { if (my === loadSeq) loadChart(); }, 5000);
     }
@@ -997,7 +999,8 @@
   let catching = false;
   async function catchUp() {
     if (catching || mode !== 'live') return;
-    const A = SL, from = A.seenT || 0, now = Date.now();
+    const A = SL, from = A.seenT || 0;
+    let now = Date.now();
     if (!from || now - from < 90e3) { A.seenT = now; return; }
     const ins = activeInsts(A);
     if (!ins.length) { A.seenT = now; for (const k of KEYS) A.fundT[k] = Math.max(A.fundT[k] || 0, now); return; }
@@ -1008,10 +1011,23 @@
     say(0);
     const fills0 = A.fills.length;
     let fundTot = 0, liq = false, err = null;
+    // 인터넷이 끊긴 순간(폰을 막 켠 때 등)에 바로 포기하면 그동안의 체결·청산이 영영 빠지므로, 다시 연결될 때까지 기다렸다 받는다
+    let fails = 0, waited = false;
+    const again = async (fn, max) => {
+      for (;;) {
+        try { const r = await fn(); fails = 0; return r; } catch (e) {
+          if (A !== SL || (navigator.onLine !== false && Feed.status === 'live' && ++fails > max)) { fails = 0; throw e; }
+          waited = true;
+          bar.textContent = '꺼져 있던 동안의 시세를 받지 못해 기다리는 중… 인터넷이 연결되면 이어서 맞춰요';
+          await sleep(3000);
+        }
+      }
+    };
     try {
       const tf = now - from <= 3 * 86400e3 ? '1m' : '15m', ms = Feed.TF_MS[tf], RR = Rot.cfg(P);
       const fund = {}, fi = {};
-      for (const k of ins) { fund[k] = await Feed.fundingHist(from, now, k).catch(() => []); fi[k] = 0; }
+      const getFund = async () => { for (const k of ins) { fund[k] = await again(() => Feed.fundingHist(from, now, k), 1).catch(() => []); fi[k] = 0; } }; // 두 번 반영은 아래 fundT가 막음
+      await getFund();
       const doFunding = (k, upto, mark) => {
         const L = fund[k];
         while (fi[k] < L.length && L[fi[k]].t <= upto) {
@@ -1026,10 +1042,11 @@
         if (!live.length) break;
         const got = [];
         for (const k of live) { // 차례로(OKX 공개 API 요청 한도 때문)
-          const [cs, mcs] = await Promise.all([Feed.range(tf, t, k), Feed.markRange(tf, t, k).catch(() => [])]);
+          const [cs, mcs] = await again(() => Promise.all([Feed.range(tf, t, k), Feed.markRange(tf, t, k).catch(() => [])]), 4);
           got.push({ k, cs, mm: new Map(mcs.map((c) => [c.time, c])) });
           if (live.length > 1) await sleep(250);
         }
+        if (waited) { waited = false; now = Date.now(); await getFund(); } // 기다린 시간까지 맞춤
         const ends = got.filter((g) => g.cs.length).map((g) => g.cs[g.cs.length - 1].time);
         if (!ends.length) break;
         const end = Math.min(...ends); // 모든 종목이 받은 데까지만
@@ -1059,6 +1076,7 @@
     A.seenT = Date.now();
     catching = false;
     bar.classList.add('hide');
+    if (A !== SL) return; // 기다리는 동안 계좌를 새로 시작함
     afterChange(); drawModeBtns();
     const added = Math.max(0, A.fills.length - fills0);
     if (err) toast('따라잡기 일부 실패', '시세 기록을 받지 못했어요(' + err.message + '). 받은 데까지만 맞췄어요.', 'bad');
@@ -1146,11 +1164,16 @@
       if (my !== rpLoadSeq || k !== P.inst) return;
       const parts = Replay.m1Cached(b0, Math.floor(Replay.t / 60e3) * 60e3, k);
       if (curMin && curMin.time >= b0) parts.push(curMin);
+      if (!bars.length && !parts.length) throw new Error('봉 자료가 비어 있어요');
       if (parts.length) bars.push({ time: b0, open: parts[0].open, high: Math.max(...parts.map((x) => x.high)), low: Math.min(...parts.map((x) => x.low)), close: parts[parts.length - 1].close, volume: parts.reduce((a, x) => a + x.volume, 0) });
       Chart.setBars(bars, tfMs, (oldest) => Feed.history(tf, oldest, true, k));
       Chart.setMA(P.ma); drawLines(); Chart.setFills(fillsI());
       legend(Chart.lastBar(), Chart.maAt(Chart.barsCount - 1));
-    } catch (e) { $('legend').textContent = '과거 차트를 받지 못했어요(' + e.message + ')'; }
+    } catch (e) {
+      if (my !== rpLoadSeq) return;
+      $('legend').textContent = '과거 차트를 받지 못했어요(' + e.message + '). 잠시 뒤 다시 시도합니다.';
+      setTimeout(() => { if (my === rpLoadSeq) loadReplayChart(); }, 5000);
+    }
   }
   function rpClock(t) {
     $('rpClock').textContent = kst(t) + ':' + p2(new Date(t).getSeconds());
@@ -1161,6 +1184,7 @@
     if (src && $('fSrc').textContent !== src + ' 과거 1분봉') $('fSrc').textContent = src + ' 과거 1분봉';
     dirtyHead = true;
   }
+  let rpEnter = 0;
   async function enterReplay(startMs, fresh, bal) {
     if (catching) { toast('잠깐만요', '꺼져 있던 동안을 맞추는 중이에요', 'warn'); return; }
     if (startMs < Feed.earliest(P.inst)) { toast('그 때는 ' + P.inst + ' 자료가 없어요', kst(Feed.earliest(P.inst)).slice(0, 10) + '부터 골라 주세요', 'warn'); return; }
@@ -1173,6 +1197,7 @@
       RS = { startMs, t: startMs };
     }
     mode = 'replay'; S = SR;
+    const my = ++rpEnter; loadSeq++; // 아직 받는 중인 실시간 차트가 뒤늦게 재생 차트를 덮지 않게
     Feed.stop();
     document.body.classList.add('replaying');
     $('rbar').classList.remove('hide');
@@ -1190,14 +1215,17 @@
       onEnd: () => toast('재생 끝', '지금 시각까지 왔어요. 실시간으로 돌아가려면 나가기를 누르세요.', ''),
       onError: (e) => toast('과거 시세를 못 받았어요', e.message + ' · 잠시 뒤 다시 시도합니다', 'warn'),
     }, { speed: P.rpSpeed || 60, main: P.inst, insts: activeInsts(SR) });
+    if (my !== rpEnter) return; // 받는 동안 나갔음
     Replay.stepTo(startMs); // 시작 시각의 첫 가격을 바로 보여 줌(멈춘 채로도 주문할 수 있게)
     await loadReplayChart();
+    if (my !== rpEnter) return;
     toast('과거 재생 시작', kst(startMs) + '부터 · ▶ 재생을 누르세요', 'ok');
   }
   function exitReplay() {
     if (mode !== 'replay') return;
     if (Replay.on) RS = Object.assign({}, RS, { t: Replay.t });
     Replay.stop();
+    rpEnter++; rpLoadSeq++;
     mode = 'live'; S = SL; X = blankX();
     document.body.classList.remove('replaying');
     $('rbar').classList.add('hide');

@@ -5,7 +5,7 @@ const Spikes = (() => {
   'use strict';
   const cache = {};
   function load(url) {
-    if (!cache[url]) cache[url] = fetch(url).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).catch((e) => { delete cache[url]; throw e; });
+    if (!cache[url]) cache[url] = fetch(url).then((r) => { if (!r.ok) throw new Error('서버 응답 ' + r.status); return r.json(); }).catch((e) => { delete cache[url]; throw e; });
     return cache[url];
   }
   const p2 = (n) => String(n).padStart(2, '0');
@@ -19,7 +19,7 @@ const Spikes = (() => {
   async function open(box, opts) {
     box.innerHTML = '<p class="note">급등락 목록 불러오는 중…</p>';
     let J;
-    try { J = await load(opts.url); } catch (e) { box.innerHTML = '<p class="note">목록을 못 불러왔어요(' + e.message + ')</p>'; return; }
+    try { J = await load(opts.url); } catch (e) { box.innerHTML = '<p class="note">목록을 못 불러왔어요(' + (e instanceof SyntaxError ? '받은 자료가 깨졌어요' : e.message) + ')</p><button class="go alt">다시 불러오기</button>'; box.querySelector('button').onclick = () => open(box, opts); return; }
     const rows = J.rows || [];
     const years = [...new Set(rows.map((r) => yearOf(r[0])))].sort();
     const v = open.v || (open.v = { y: '', d: '0', s: '3', o: 'new', l: '30', a: false });

@@ -22,7 +22,7 @@ const Replay = (() => {
   // 1분봉 더 받기(앞으로 100개씩)
   async function loadOne(k) {
     const d = st && st.D[k];
-    if (!d || d.loading || d.end) return;
+    if (!d || d.loading || d.end || Date.now() < (d.retryAt || 0)) return;
     d.loading = true;
     const my = st;
     try {
@@ -38,7 +38,8 @@ const Replay = (() => {
       for (const c of fresh) { d.buf.push(c); d.cache.set(c.time, c); }
       d.loadingTo = fresh[fresh.length - 1].time + MIN;
     } catch (e) {
-      if (st && st.h && st.h.onError) st.h.onError(e);
+      d.retryAt = Date.now() + 5000; // 0.1초마다 도는 loop가 바로 다시 불러 요청·알림이 쏟아지지 않게 5초 쉼
+      if (my === st && st.h && st.h.onError) st.h.onError(e);
     } finally { d.loading = false; }
   }
   const load = () => Promise.all(Object.keys(st.D).map(loadOne));
@@ -120,8 +121,9 @@ const Replay = (() => {
     st.speed = opts.speed || 60;
     for (const k of new Set([st.main].concat(opts.insts || []))) st.D[k] = newData(startMs);
     // 시작 분의 이미 지난 틱은 건너뛰기 위해 먼저 받고 맞춘다
+    const my = st;
     await load();
-    if (!st) return;
+    if (!st || st !== my) return; // 받는 동안 나갔거나 다른 시각으로 다시 시작함
     while (st.queue.length || Object.values(st.D).some((d) => d.buf.length)) { fillQueue(); if (st.queue[0] && st.queue[0].ts < startMs) st.queue.shift(); else break; }
     st.lastReal = performance.now();
     timer = setInterval(loop, 100);

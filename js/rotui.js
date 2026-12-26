@@ -25,21 +25,24 @@ const RotUI = (() => {
   const OLD_KEY = 'crot-v1', IMP_KEY = 'btcsim-crot-import-v1';
 
   // ---------- 지금 장 점검용 15분·1시간봉 ----------
-  const MK = { c15: [], c1h: [], at: 0, atT: 0, mode: '', inst: '', busy: false };
+  const MK = { c15: [], c1h: [], at: 0, atT: 0, mode: '', inst: '', busy: '', err: '' };
   async function loadMarket() {
-    if (MK.busy) return;
-    const replay = C.mode() === 'replay', t = C.nowT(), now = Date.now(), k = IK();
+    const replay = C.mode() === 'replay', t = C.nowT(), now = Date.now(), k = IK(), id = (replay ? 'replay' : 'live') + k;
+    if (MK.busy === id) return; // 다른 종목·모드로 바뀌었으면 옛 요청을 기다리지 않고 새로 받음
     const same = MK.mode === (replay ? 'replay' : 'live') && MK.inst === k;
     if (same && !replay && now - MK.at < 5 * 60e3) return;
     if (same && replay && (Math.abs(t - MK.atT) < 15 * 60e3 || now - MK.at < 3000)) return;
-    if (!same && now - MK.at < 1500) return;
-    MK.busy = true;
+    if (!same && now - MK.at < (MK.err === id ? 5000 : 1500)) return;
+    MK.busy = id;
     try {
       const end = replay ? t : undefined;
       const [a, b] = await Promise.all([Feed.history('15m', end, replay, k), Feed.history('1h', end, replay, k)]);
+      if (MK.busy !== id) return; // 그 사이 종목이 바뀜
+      if (!replay && (!a.length || !b.length)) throw new Error('빈 자료');
+      MK.err = '';
       MK.c15 = a.slice(-100); MK.c1h = b.slice(-120); MK.atT = t; MK.mode = replay ? 'replay' : 'live'; MK.inst = k;
-    } catch (e) { /* 다음에 다시 */ }
-    MK.at = Date.now(); MK.busy = false;
+    } catch (e) { if (MK.busy !== id) return; MK.err = id; /* 5초 뒤 다시 */ }
+    MK.at = Date.now(); MK.busy = '';
   }
 
   // ---------- 순환매 탭 ----------
@@ -125,7 +128,7 @@ const RotUI = (() => {
     const w = Rot.warnings(s, R, mk, ok2 ? MK.c15 : [], ok2 ? MK.c1h : [], C.nowT(), ik);
     const el = v.querySelector('#rotWarn');
     if (el) {
-      const h = w.length ? w.map((x) => '<li class="' + x.lv + '">' + esc(x.m) + '</li>').join('') : '<li class="info">' + (MK.busy || !ok2 ? '분석 자료를 불러오는 중…' : '특별한 경고 없음') + '</li>';
+      const h = w.length ? w.map((x) => '<li class="' + x.lv + '">' + esc(x.m) + '</li>').join('') : '<li class="info">' + (!ok2 && MK.err === (C.mode() === 'replay' ? 'replay' : 'live') + ik ? '분석 자료를 받지 못했어요. 인터넷이 연결되면 저절로 다시 받아요.' : MK.busy || !ok2 ? '분석 자료를 불러오는 중…' : '특별한 경고 없음') + '</li>';
       if (el.innerHTML !== h) el.innerHTML = h;
     }
   }
@@ -276,7 +279,7 @@ const RotUI = (() => {
       if (!b.length) break;
       out = b.filter((x) => x.time < end).concat(out); end = b[0].time;
     }
-    CS.h4 = out; CS.h4At = Date.now(); CS.h4Inst = k;
+    CS.h4 = out.length ? out : null; CS.h4At = Date.now(); CS.h4Inst = k;
     return out;
   }
   async function m1Bars(start, n, label, k) {
